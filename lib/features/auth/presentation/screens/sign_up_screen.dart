@@ -1,6 +1,11 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:metkart_vendor/features/api/dio.client.dart';
+import 'package:metkart_vendor/features/api/dio.errro.dart';
+import 'package:metkart_vendor/features/api/toast.dart';
+import 'package:metkart_vendor/features/auth/presentation/screens/verify_otp_screen.dart';
 
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -20,7 +25,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
   bool _isLoading = false;
-
+  DioClient _dioClient = DioClient();
   @override
   void dispose() {
     _emailController.dispose();
@@ -28,43 +33,42 @@ class _SignUpScreenState extends State<SignUpScreen> {
     super.dispose();
   }
 
-  void _onSendOtp() async {
-    final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
+  Future<void> sendOtp() async {
+    try {
+      final email = _emailController.text.trim();
+      final password = _passwordController.text.trim();
 
-    if (email.isEmpty) {
-      Get.snackbar(
-        'Email Required',
-        'Please enter your email address.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.white,
-        colorText: Colors.black,
-        margin: const EdgeInsets.all(16),
+      if (email.isEmpty || password.isEmpty) {
+        AppToast.failed(
+          email.isEmpty
+              ? "Please enter your email address."
+              : "Please create your password.",
+        );
+        return;
+      }
+
+      _isLoading = true;
+
+      final res = await _dioClient.post(
+        "/api/vendor/auth/send-otp",
+        data: {"email": email, "password": password},
       );
-      return;
+
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        AppToast.success(
+          res.data['message'] ?? "check your email otp sent successfully",
+        );
+        Get.to(() => VerifyOtpScreen(email: email));
+      } else {
+        throw Exception(res.data['message'] ?? "Something went wrong");
+      }
+    } on DioException catch (e) {
+      throw Exception(AppDioErrorHandler.getErrorMessage(e));
+    } catch (e) {
+      AppToast.failed(e.toString());
+    } finally {
+      _isLoading = false;
     }
-
-    if (password.isEmpty) {
-      Get.snackbar(
-        'Password Required',
-        'Please create your password.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.white,
-        colorText: Colors.black,
-        margin: const EdgeInsets.all(16),
-      );
-      return;
-    }
-
-    setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 500));
-    if (!mounted) return;
-    setState(() => _isLoading = false);
-
-    Get.toNamed(
-      AppRoutes.registerVerifyOtp,
-      arguments: {'email': email},
-    );
   }
 
   @override
@@ -85,7 +89,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   constraints: BoxConstraints(minHeight: constraints.maxHeight),
                   child: IntrinsicHeight(
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24.0,
+                        vertical: 16.0,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
@@ -132,7 +139,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
                           // White Card
                           Container(
                             width: double.infinity,
-                            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 28.0),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24.0,
+                              vertical: 28.0,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.surface,
                               borderRadius: BorderRadius.circular(28.0),
@@ -154,7 +164,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                     'Register your Account',
                                     style: TextStyle(
                                       color: AppColors.authTitleGold,
-                                      fontSize: 22, 
+                                      fontSize: 22,
                                       fontWeight: FontWeight.w700,
                                       letterSpacing: 0.2,
                                     ),
@@ -202,11 +212,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                     fillColor: AppColors.surface,
                                     border: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(color: AppColors.border),
+                                      borderSide: const BorderSide(
+                                        color: AppColors.border,
+                                      ),
                                     ),
                                     enabledBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(color: AppColors.border),
+                                      borderSide: const BorderSide(
+                                        color: AppColors.border,
+                                      ),
                                     ),
                                     focusedBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(12),
@@ -235,7 +249,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                   controller: _passwordController,
                                   obscureText: _obscurePassword,
                                   textInputAction: TextInputAction.done,
-                                  onFieldSubmitted: (_) => _onSendOtp(),
+                                  onFieldSubmitted: (_) => sendOtp(),
                                   style: const TextStyle(
                                     color: AppColors.textPrimary,
                                     fontSize: 15,
@@ -275,11 +289,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                     fillColor: AppColors.surface,
                                     border: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(color: AppColors.border),
+                                      borderSide: const BorderSide(
+                                        color: AppColors.border,
+                                      ),
                                     ),
                                     enabledBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(12),
-                                      borderSide: const BorderSide(color: AppColors.border),
+                                      borderSide: const BorderSide(
+                                        color: AppColors.border,
+                                      ),
                                     ),
                                     focusedBorder: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(12),
@@ -297,9 +315,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                   width: double.infinity,
                                   height: 50,
                                   child: ElevatedButton(
-                                    onPressed: _isLoading ? null : _onSendOtp,
+                                    onPressed: _isLoading ? null : sendOtp,
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.authButtonGreen,
+                                      backgroundColor:
+                                          AppColors.authButtonGreen,
                                       foregroundColor: AppColors.textLight,
                                       elevation: 0,
                                       shape: RoundedRectangleBorder(
@@ -312,9 +331,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                             height: 20,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 2.2,
-                                              valueColor: AlwaysStoppedAnimation<Color>(
-                                                Colors.white,
-                                              ),
+                                              valueColor:
+                                                  AlwaysStoppedAnimation<Color>(
+                                                    Colors.white,
+                                                  ),
                                             ),
                                           )
                                         : const Text(
@@ -339,7 +359,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                               text: TextSpan(
                                 text: 'Already have an Account? ',
                                 style: TextStyle(
-                                  color: AppColors.textLight.withValues(alpha: 0.85),
+                                  color: AppColors.textLight.withValues(
+                                    alpha: 0.85,
+                                  ),
                                   fontSize: 13,
                                   fontWeight: FontWeight.w400,
                                 ),

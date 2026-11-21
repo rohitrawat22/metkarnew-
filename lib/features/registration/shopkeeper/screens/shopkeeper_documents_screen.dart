@@ -1,17 +1,401 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../../../routes/app_routes.dart';
+
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../routes/app_routes.dart';
+
 import '../widgets/shopkeeper_header_bar.dart';
 import '../../common/widgets/registration_progress_bar.dart';
 
-/// Screen for Step 4 of Shopkeeper Onboarding:
-/// Documents verification with PAN Card, Aadhaar Card, GST Details,
-/// and Trade License Details (PAN & Aadhaar are mandatory).
+// =============================================================================
+// MODELS (every field is nullable so nothing can crash)
+// =============================================================================
+
+/// A document picked from the device (local file until you connect an upload API).
+class PickedDocument {
+  final String? path;
+  final String? name;
+  final int? sizeBytes;
+
+  const PickedDocument({this.path, this.name, this.sizeBytes});
+
+  String get displayName => name ?? 'document';
+
+  bool get isPdf => displayName.toLowerCase().endsWith('.pdf');
+
+  /// "1.4 MB" / "320 KB"
+  String get sizeText {
+    final b = sizeBytes ?? 0;
+    if (b >= 1024 * 1024) return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
+    if (b >= 1024) return '${(b / 1024).toStringAsFixed(0)} KB';
+    return '$b B';
+  }
+}
+
+/// All values collected on the "Documents" screen (Step 4).
+/// Flags are stored as "true"/"false" strings, files as local paths.
+class ShopkeeperDocumentsModel {
+  // PAN
+  final String? panNumber;
+  final String? panName;
+  final String? panFilePath;
+
+  // Aadhaar
+  final String? aadhaarNumber; // 12 digits, no spaces
+  final String? aadhaarName;
+  final String? aadhaarAddress;
+  final String? aadhaarFilePath;
+
+  // GST
+  final String? isGstRegistered;
+  final String? gstNumber;
+  final String? gstLegalName;
+  final String? gstAddress;
+  final String? gstFilePath;
+
+  // Trade license
+  final String? hasTradeLicense;
+  final String? tradeLicenseNumber;
+  final String? tradeIssuingAuthority;
+  final String? tradeAddress;
+  final String? tradeLicenseFilePath;
+
+  const ShopkeeperDocumentsModel({
+    this.panNumber,
+    this.panName,
+    this.panFilePath,
+    this.aadhaarNumber,
+    this.aadhaarName,
+    this.aadhaarAddress,
+    this.aadhaarFilePath,
+    this.isGstRegistered,
+    this.gstNumber,
+    this.gstLegalName,
+    this.gstAddress,
+    this.gstFilePath,
+    this.hasTradeLicense,
+    this.tradeLicenseNumber,
+    this.tradeIssuingAuthority,
+    this.tradeAddress,
+    this.tradeLicenseFilePath,
+  });
+
+  bool get gstRegistered => (isGstRegistered ?? '') == 'true';
+  bool get tradeLicensePresent => (hasTradeLicense ?? '') == 'true';
+
+  /// NOTE: key names are assumed. Rename them to match your backend.
+  Map<String, dynamic> toJson() => {
+    'pan': {'number': panNumber, 'name': panName, 'filePath': panFilePath},
+    'aadhaar': {
+      'number': aadhaarNumber,
+      'name': aadhaarName,
+      'address': aadhaarAddress,
+      'filePath': aadhaarFilePath,
+    },
+    'gst': {
+      'isRegistered': gstRegistered,
+      'number': gstNumber,
+      'legalName': gstLegalName,
+      'address': gstAddress,
+      'filePath': gstFilePath,
+    },
+    'tradeLicense': {
+      'hasLicense': tradeLicensePresent,
+      'number': tradeLicenseNumber,
+      'issuingAuthority': tradeIssuingAuthority,
+      'address': tradeAddress,
+      'filePath': tradeLicenseFilePath,
+    },
+  };
+}
+
+// =============================================================================
+// CONTROLLER
+// =============================================================================
+
+enum DocType { pan, aadhaar, gst, tradeLicense }
+
+class ShopkeeperDocumentsController extends GetxController {
+  static const int maxFileBytes = 5 * 1024 * 1024; // 5 MB
+
+  static final RegExp _panRegex = RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]$');
+  static final RegExp _gstRegex = RegExp(
+    r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$',
+  );
+
+  // ---- PAN ----
+  final TextEditingController panNumberController = TextEditingController();
+  final TextEditingController panNameController = TextEditingController();
+  final Rxn<PickedDocument> panFile = Rxn<PickedDocument>();
+
+  // ---- Aadhaar ----
+  final TextEditingController aadhaarNumberController = TextEditingController();
+  final TextEditingController aadhaarNameController = TextEditingController();
+  final TextEditingController aadhaarAddressController =
+      TextEditingController();
+  final Rxn<PickedDocument> aadhaarFile = Rxn<PickedDocument>();
+
+  // ---- GST (optional) ----
+  final RxBool isGstRegistered = false.obs;
+  final TextEditingController gstNumberController = TextEditingController();
+  final TextEditingController gstNameController = TextEditingController();
+  final TextEditingController gstAddressController = TextEditingController();
+  final Rxn<PickedDocument> gstFile = Rxn<PickedDocument>();
+
+  // ---- Trade license (optional) ----
+  final RxBool hasTradeLicense = false.obs;
+  final TextEditingController tradeLicenseNumberController =
+      TextEditingController();
+  final TextEditingController tradeIssuingAuthorityController =
+      TextEditingController();
+  final TextEditingController tradeAddressController = TextEditingController();
+  final Rxn<PickedDocument> tradeFile = Rxn<PickedDocument>();
+
+  @override
+  void onClose() {
+    panNumberController.dispose();
+    panNameController.dispose();
+    aadhaarNumberController.dispose();
+    aadhaarNameController.dispose();
+    aadhaarAddressController.dispose();
+    gstNumberController.dispose();
+    gstNameController.dispose();
+    gstAddressController.dispose();
+    tradeLicenseNumberController.dispose();
+    tradeIssuingAuthorityController.dispose();
+    tradeAddressController.dispose();
+    super.onClose();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
+  void _notify(String title, String message) {
+    Get.snackbar(
+      title,
+      message,
+      snackPosition: SnackPosition.BOTTOM,
+      margin: const EdgeInsets.all(16),
+    );
+  }
+
+  String _t(TextEditingController c) => c.text.trim();
+
+  Rxn<PickedDocument> _fileFor(DocType type) {
+    switch (type) {
+      case DocType.pan:
+        return panFile;
+      case DocType.aadhaar:
+        return aadhaarFile;
+      case DocType.gst:
+        return gstFile;
+      case DocType.tradeLicense:
+        return tradeFile;
+    }
+  }
+
+  void toggleGst(bool value) => isGstRegistered.value = value;
+  void toggleTradeLicense(bool value) => hasTradeLicense.value = value;
+
+  // ---------------------------------------------------------------------------
+  // Upload (PDF / PNG / JPG up to 5 MB)
+  // ---------------------------------------------------------------------------
+  Future<void> pickDocument(DocType type) async {
+    try {
+      // file_picker ^12 static API. On older versions use
+      // FilePicker.platform.pickFiles(...) instead.
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg'],
+      );
+      if (file == null) return;
+
+      final path = file.path;
+      if (path == null) return;
+
+      final size = await File(path).length();
+      if (size > maxFileBytes) {
+        _notify('File too large', 'Please choose a file smaller than 5 MB.');
+        return;
+      }
+
+      _fileFor(type).value = PickedDocument(
+        path: path,
+        name: file.name,
+        sizeBytes: size,
+      );
+    } catch (e) {
+      _notify('Error', 'Could not pick the file. Please try again.');
+    }
+  }
+
+  void showFileInfo(DocType type) {
+    final doc = _fileFor(type).value;
+    if (doc == null) return;
+    _notify(doc.displayName, 'Size: ${doc.sizeText}');
+  }
+
+  void removeDocument(DocType type) => _fileFor(type).value = null;
+
+  // ---------------------------------------------------------------------------
+  // Validation + submit
+  // ---------------------------------------------------------------------------
+  bool validate() {
+    // PAN (mandatory)
+    if (!_panRegex.hasMatch(_t(panNumberController).toUpperCase())) {
+      _notify(
+        'PAN Number',
+        'Enter a valid 10-character PAN (e.g. ABCDE1234F).',
+      );
+      return false;
+    }
+    final panNumber = _t(panNumberController).toUpperCase();
+
+    if (panNumber.isEmpty) {
+      _notify('PAN Number', 'Please enter your PAN card number.');
+      return false;
+    }
+
+    final panRegex = RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]$');
+
+    if (!panRegex.hasMatch(panNumber)) {
+      _notify(
+        'Invalid PAN',
+        'Please enter a valid 10-character PAN number (e.g. ABCDE1234F).',
+      );
+      return false;
+    }
+    if (panFile.value == null) {
+      _notify('PAN Card', 'Please upload your PAN card.');
+      return false;
+    }
+
+    // Aadhaar (mandatory)
+    final aadhaar = _t(aadhaarNumberController).replaceAll(' ', '');
+    if (!RegExp(r'^[0-9]{12}$').hasMatch(aadhaar)) {
+      _notify('Aadhaar Number', 'Enter a valid 12-digit Aadhaar number.');
+      return false;
+    }
+    if (_t(aadhaarNameController).isEmpty) {
+      _notify('Aadhaar Name', 'Please enter your full name as per Aadhaar.');
+      return false;
+    }
+    if (_t(aadhaarAddressController).isEmpty) {
+      _notify('Aadhaar Address', 'Please enter your address as per Aadhaar.');
+      return false;
+    }
+    if (aadhaarFile.value == null) {
+      _notify('Aadhaar Card', 'Please upload your Aadhaar card.');
+      return false;
+    }
+
+    // GST (only when registered)
+    if (isGstRegistered.value) {
+      if (!_gstRegex.hasMatch(_t(gstNumberController).toUpperCase())) {
+        _notify('GSTIN', 'Enter a valid 15-character GSTIN.');
+        return false;
+      }
+      if (_t(gstNameController).isEmpty) {
+        _notify('GST Name', 'Please enter the legal business name as per GST.');
+        return false;
+      }
+      if (_t(gstAddressController).isEmpty) {
+        _notify('GST Address', 'Please enter the registered business address.');
+        return false;
+      }
+      if (gstFile.value == null) {
+        _notify('GST Certificate', 'Please upload your GST certificate.');
+        return false;
+      }
+    }
+
+    // Trade license (only when available)
+    if (hasTradeLicense.value) {
+      if (_t(tradeLicenseNumberController).isEmpty) {
+        _notify('Trade License', 'Please enter the trade license number.');
+        return false;
+      }
+      if (_t(tradeIssuingAuthorityController).isEmpty) {
+        _notify('Trade License', 'Please enter the issuing authority.');
+        return false;
+      }
+      if (_t(tradeAddressController).isEmpty) {
+        _notify('Trade License', 'Please enter the address on the license.');
+        return false;
+      }
+      if (tradeFile.value == null) {
+        _notify(
+          'Trade License',
+          'Please upload your trade license certificate.',
+        );
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  ShopkeeperDocumentsModel buildModel() {
+    String? orNull(String v) => v.isEmpty ? null : v;
+    final gst = isGstRegistered.value;
+    final trade = hasTradeLicense.value;
+
+    return ShopkeeperDocumentsModel(
+      panNumber: orNull(_t(panNumberController).toUpperCase()),
+      panName: orNull(_t(panNameController)),
+      panFilePath: panFile.value?.path,
+      aadhaarNumber: orNull(_t(aadhaarNumberController).replaceAll(' ', '')),
+      aadhaarName: orNull(_t(aadhaarNameController)),
+      aadhaarAddress: orNull(_t(aadhaarAddressController)),
+      aadhaarFilePath: aadhaarFile.value?.path,
+      isGstRegistered: gst.toString(),
+      gstNumber: gst ? orNull(_t(gstNumberController).toUpperCase()) : null,
+      gstLegalName: gst ? orNull(_t(gstNameController)) : null,
+      gstAddress: gst ? orNull(_t(gstAddressController)) : null,
+      gstFilePath: gst ? gstFile.value?.path : null,
+      hasTradeLicense: trade.toString(),
+      tradeLicenseNumber: trade
+          ? orNull(_t(tradeLicenseNumberController).toUpperCase())
+          : null,
+      tradeIssuingAuthority: trade
+          ? orNull(_t(tradeIssuingAuthorityController))
+          : null,
+      tradeAddress: trade ? orNull(_t(tradeAddressController)) : null,
+      tradeLicenseFilePath: trade ? tradeFile.value?.path : null,
+    );
+  }
+
+  /// Validate, then continue with everything collected so far.
+  void proceed() {
+    // if (!validate()) return;
+
+    final previous = Get.arguments is Map
+        ? Map<String, dynamic>.from(Get.arguments as Map)
+        : <String, dynamic>{};
+
+    Get.toNamed(
+      AppRoutes.shopkeeperBanking,
+      arguments: {
+        ...previous, // shopTypeId, profile, deliveryMenu, ...
+        'documents': buildModel(),
+      },
+    );
+  }
+}
+
+/// Step 4 of 5: Documents verification with PAN Card, Aadhaar Card,
+/// GST Details and Trade License Details (PAN & Aadhaar are mandatory).
 class ShopkeeperDocumentsScreen extends StatefulWidget {
   const ShopkeeperDocumentsScreen({super.key});
 
@@ -21,58 +405,22 @@ class ShopkeeperDocumentsScreen extends StatefulWidget {
 }
 
 class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
-  // 1. PAN Controllers
-  final TextEditingController _panNumberController =
-      TextEditingController(text: 'ABCDE1234F');
-  final TextEditingController _panNameController =
-      TextEditingController(text: 'John Doe');
-  bool _hasUploadedPan = true;
-
-  // 2. Aadhaar Controllers
-  final TextEditingController _aadhaarNumberController =
-      TextEditingController(text: '5482 9104 3821');
-  final TextEditingController _aadhaarNameController =
-      TextEditingController(text: 'John Doe');
-  final TextEditingController _aadhaarAddressController = TextEditingController(
-      text: 'House No. 42, Green Park Main, South Delhi, New Delhi - 110016');
-  bool _hasUploadedAadhaar = true;
-
-  // 3. GST Controllers
-  bool _isGstRegistered = true;
-  final TextEditingController _gstNumberController =
-      TextEditingController(text: '22AAAAA0000A1Z5');
-  final TextEditingController _gstNameController =
-      TextEditingController(text: 'John Doe Trading');
-  final TextEditingController _gstAddressController =
-      TextEditingController(text: 'Same as PAN Address...');
-  bool _hasUploadedGst = false;
-
-  // 4. Trade License Controllers
-  bool _hasTradeLicense = true;
-  final TextEditingController _tradeLicenseNumberController =
-      TextEditingController(text: 'TL-2024-89421');
-  final TextEditingController _tradeIssuingAuthorityController =
-      TextEditingController(text: 'Municipal Corporation of Delhi');
-  final TextEditingController _tradeAddressController =
-      TextEditingController(text: 'Same as PAN address...');
-  bool _hasUploadedTradeLicense = false;
-
   final ScrollController _scrollController = ScrollController();
+  late final ShopkeeperDocumentsController _c;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _c = Get.put(ShopkeeperDocumentsController());
+  }
 
   @override
   void dispose() {
     _scrollController.dispose();
-    _panNumberController.dispose();
-    _panNameController.dispose();
-    _aadhaarNumberController.dispose();
-    _aadhaarNameController.dispose();
-    _aadhaarAddressController.dispose();
-    _gstNumberController.dispose();
-    _gstNameController.dispose();
-    _gstAddressController.dispose();
-    _tradeLicenseNumberController.dispose();
-    _tradeIssuingAuthorityController.dispose();
-    _tradeAddressController.dispose();
+    if (Get.isRegistered<ShopkeeperDocumentsController>()) {
+      Get.delete<ShopkeeperDocumentsController>();
+    }
     super.dispose();
   }
 
@@ -99,7 +447,7 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
                 children: [
                   SizedBox(height: headerHeight + 14.0),
 
-                  // Step Progress Line on the screen (Step 4 of 5)
+                  // Step Progress Line (Step 4 of 5)
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 20.0),
                     child: RegistrationProgressBar(
@@ -111,404 +459,51 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
 
                   AppSpacing.h14,
 
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20.0),
-                    child: Text(
-                      'Enter details, upload valid documents for verification',
-                      style: TextStyle(
-                        color: Color(0xFF64748B),
-                        fontSize: 12.5,
+                  InkWell(
+                    onTap: () {
+                      print("fhalflashfkl");
+                      final args = Get.arguments as Map<String, dynamic>? ?? {};
+                      print("fhalflashfkl${args}");
+                      print("fhalflashfkl");
+                    },
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 20.0),
+                      child: Text(
+                        'Enter details, upload valid documents for verification',
+                        style: TextStyle(
+                          color: Color(0xFF64748B),
+                          fontSize: 12.5,
+                        ),
                       ),
                     ),
                   ),
 
                   AppSpacing.h16,
 
-                  // 1. PAN CARD DETAILS CARD (MANDATORY)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.credit_card_outlined,
-                      title: 'PAN CARD DETAILS*',
-                      subtitle:
-                          'Enter the PAN details of the person or company who legally owns the shop.',
-                      isMandatory: true,
-                      children: [
-                        _buildFieldLabel('PAN Number*'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _panNumberController,
-                          hint: 'ABCDE1234F',
-                          textCapitalization: TextCapitalization.characters,
-                        ),
-                        AppSpacing.h14,
-                        _buildFieldLabel('Full Name as per PAN*'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _panNameController,
-                          hint: 'John Doe',
-                        ),
-                        AppSpacing.h14,
-                        _buildFieldLabel('Upload Your PAN Card*'),
-                        AppSpacing.h6,
-                        if (_hasUploadedPan)
-                          _buildUploadedFileCard(
-                            fileName: 'pan_card_front.jpg',
-                            fileSizeInfo: '1.4 MB • Uploaded',
-                            onReupload: () {
-                              setState(() {
-                                _hasUploadedPan = true;
-                              });
-                            },
-                          )
-                        else
-                          _buildUploadBox(
-                            title: 'Tap to upload PAN Card',
-                            subtitle: 'PNG, JPG or PDF up to 5MB',
-                            onTap: () {
-                              setState(() {
-                                _hasUploadedPan = true;
-                              });
-                            },
-                          ),
-                      ],
-                    ),
+                    child: _buildPanCard(),
                   ),
 
                   AppSpacing.h16,
 
-                  // 2. AADHAAR CARD DETAILS CARD (MANDATORY)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.badge_outlined,
-                      title: 'AADHAAR CARD DETAILS*',
-                      subtitle:
-                          'Enter the 12-digit Aadhaar details of the person who legally owns the shop for identity verification.',
-                      isMandatory: true,
-                      children: [
-                        _buildFieldLabel('Aadhaar Number*'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _aadhaarNumberController,
-                          hint: '5482 9104 3821',
-                          keyboardType: TextInputType.number,
-                        ),
-                        AppSpacing.h14,
-                        _buildFieldLabel('Full Name as per Aadhaar*'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _aadhaarNameController,
-                          hint: 'John Doe',
-                        ),
-                        AppSpacing.h14,
-                        _buildFieldLabel('Address as per Aadhaar*'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _aadhaarAddressController,
-                          hint: 'Enter residential address...',
-                          maxLines: 2,
-                        ),
-                        AppSpacing.h14,
-                        _buildFieldLabel(
-                            'Upload Your Aadhaar Card (Front & Back)*'),
-                        AppSpacing.h6,
-                        if (_hasUploadedAadhaar) ...[
-                          _buildUploadedFileCard(
-                            fileName: 'aadhaar_card.pdf',
-                            fileSizeInfo: '1.8 MB • Uploaded',
-                            onReupload: () {
-                              setState(() {
-                                _hasUploadedAadhaar = true;
-                              });
-                            },
-                          ),
-                          AppSpacing.h4,
-                          const Padding(
-                            padding: EdgeInsets.only(left: 4.0),
-                            child: Text(
-                              'PDF/JPEG/PNG < 5MB',
-                              style: TextStyle(
-                                color: Color(0xFF94A3B8),
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                        ] else
-                          _buildUploadBox(
-                            title: 'Tap to upload Aadhaar Card',
-                            subtitle: 'PDF/JPEG/PNG < 5MB',
-                            onTap: () {
-                              setState(() {
-                                _hasUploadedAadhaar = true;
-                              });
-                            },
-                          ),
-                      ],
-                    ),
+                    child: _buildAadhaarCard(),
                   ),
 
                   AppSpacing.h16,
 
-                  // 3. GST DETAILS CARD
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.receipt_long_outlined,
-                      title: 'GST DETAILS',
-                      subtitle:
-                          'This should be linked to the PAN provided earlier for tax calculation.',
-                      children: [
-                        // Toggle GST Box
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14.0, vertical: 10.0),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F8F4),
-                            borderRadius: BorderRadius.circular(12.0),
-                            border: Border.all(color: const Color(0xFFD1E7DD)),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Are you GST Registered?',
-                                style: TextStyle(
-                                  color: Color(0xFF165330),
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              Switch(
-                                value: _isGstRegistered,
-                                onChanged: (val) {
-                                  setState(() {
-                                    _isGstRegistered = val;
-                                  });
-                                },
-                                activeThumbColor: Colors.white,
-                                activeTrackColor: AppColors.brandGreenDark,
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (_isGstRegistered) ...[
-                          AppSpacing.h14,
-                          _buildFieldLabel(
-                              'GSTIN (GST Identification Number) *'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _gstNumberController,
-                            hint: '22AAAAA0000A1Z5',
-                            textCapitalization: TextCapitalization.characters,
-                          ),
-                          AppSpacing.h14,
-                          _buildFieldLabel(
-                              'Legal Name of Business as per GST *'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _gstNameController,
-                            hint: 'John Doe Trading',
-                          ),
-                          AppSpacing.h14,
-                          _buildFieldLabel(
-                              'Full Address of The Registered Business *'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _gstAddressController,
-                            hint: 'Same as PAN Address...',
-                          ),
-                          AppSpacing.h14,
-                          _buildFieldLabel('Upload Your GST Certificate *'),
-                          AppSpacing.h6,
-                          _buildUploadBox(
-                            title: _hasUploadedGst
-                                ? 'gst_certificate.pdf (Uploaded)'
-                                : 'Tap to upload GST Certificate',
-                            subtitle: 'PDF, PNG or JPG up to 5MB',
-                            onTap: () {
-                              setState(() {
-                                _hasUploadedGst = !_hasUploadedGst;
-                              });
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
+                    child: _buildGstCard(),
                   ),
 
                   AppSpacing.h16,
 
-                  // 4. TRADE LICENSE DETAILS CARD
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.article_outlined,
-                      title: 'TRADE LICENSE DETAILS',
-                      subtitle:
-                          'Local municipal trade license issued for operating the shop business.',
-                      children: [
-                        // Toggle Trade License Box (Cream background with subtle gold border)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14.0, vertical: 8.0),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFFDF5),
-                            borderRadius: BorderRadius.circular(12.0),
-                            border: Border.all(color: const Color(0xFFFDE68A)),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Do you have a Trade License?',
-                                style: TextStyle(
-                                  color: Color(0xFF92400E),
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              Row(
-                                children: [
-                                  Text(
-                                    _hasTradeLicense ? 'YES' : 'NO',
-                                    style: TextStyle(
-                                      color: _hasTradeLicense
-                                          ? AppColors.brandGreenDark
-                                          : const Color(0xFF94A3B8),
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  AppSpacing.w6,
-                                  Switch(
-                                    value: _hasTradeLicense,
-                                    onChanged: (val) {
-                                      setState(() {
-                                        _hasTradeLicense = val;
-                                      });
-                                    },
-                                    activeThumbColor: Colors.white,
-                                    activeTrackColor: AppColors.brandGreenDark,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        if (_hasTradeLicense) ...[
-                          AppSpacing.h14,
-                          _buildFieldLabel('Trade License Number*'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _tradeLicenseNumberController,
-                            hint: 'TL-2024-89421',
-                            textCapitalization: TextCapitalization.characters,
-                            suffixIcon: const Icon(
-                              Icons.check_circle_outline,
-                              color: AppColors.brandGreenDark,
-                              size: 20,
-                            ),
-                          ),
-                          AppSpacing.h14,
-                          _buildFieldLabel(
-                              'Issuing Authority / Municipal Corporation*'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _tradeIssuingAuthorityController,
-                            hint: 'Municipal Corporation of Delhi',
-                          ),
-                          AppSpacing.h14,
-                          _buildFieldLabel('Full Address on Trade License*'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _tradeAddressController,
-                            hint: 'Same as PAN address...',
-                          ),
-                          AppSpacing.h14,
-                          _buildFieldLabel(
-                              'Upload Your Trade License Certificate*'),
-                          AppSpacing.h6,
-                          CustomPaint(
-                            painter: _DashedBorderPainter(
-                              color: const Color(0xFFA7F3D0),
-                              strokeWidth: 1.3,
-                              radius: 12.0,
-                            ),
-                            child: InkWell(
-                              onTap: () {
-                                setState(() {
-                                  _hasUploadedTradeLicense =
-                                      !_hasUploadedTradeLicense;
-                                });
-                              },
-                              borderRadius: BorderRadius.circular(12.0),
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 14.0,
-                                  horizontal: 14.0,
-                                ),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(12.0),
-                                  color: const Color(0xFFFBFDFC),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 36,
-                                      height: 36,
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFE8F5E9),
-                                        borderRadius:
-                                            BorderRadius.circular(8.0),
-                                        border: Border.all(
-                                          color: const Color(0xFFA7F3D0),
-                                          width: 1.0,
-                                        ),
-                                      ),
-                                      child: const Icon(
-                                        Icons.upload_file_outlined,
-                                        color: AppColors.brandGreenDark,
-                                        size: 20,
-                                      ),
-                                    ),
-                                    AppSpacing.w12,
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            _hasUploadedTradeLicense
-                                                ? 'trade_license.pdf (Uploaded)'
-                                                : 'Tap to Upload',
-                                            style: const TextStyle(
-                                              color: AppColors.brandGreenDark,
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          const Text(
-                                            'PDF/JPEG < 5MB',
-                                            style: TextStyle(
-                                              color: AppColors.authTitleGold,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+                    child: _buildTradeLicenseCard(),
                   ),
 
                   AppSpacing.h24,
@@ -520,9 +515,7 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
                       width: double.infinity,
                       height: 50,
                       child: ElevatedButton(
-                        onPressed: () {
-                          Get.toNamed(AppRoutes.shopkeeperBanking);
-                        },
+                        onPressed: _c.proceed,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.brandGreenDark,
                           foregroundColor: Colors.white,
@@ -555,19 +548,292 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
               ),
             ),
 
-            // 2. SHOPKEEPER ONBOARDING APP BAR (With dynamic role registration subtitle & step badge)
-            const ShopkeeperHeaderBar(
-              currentStep: 4,
-              totalSteps: 5,
-            ),
+            // 2. SHOPKEEPER ONBOARDING APP BAR
+            const ShopkeeperHeaderBar(currentStep: 4, totalSteps: 5),
           ],
         ),
       ),
     );
   }
 
-  // --- WIDGET BUILDERS ---
+  // ---------------------------------------------------------------------------
+  // 1. PAN CARD (mandatory)
+  // ---------------------------------------------------------------------------
+  Widget _buildPanCard() {
+    return _buildSectionCard(
+      icon: Icons.credit_card_outlined,
+      title: 'PAN CARD DETAILS*',
+      subtitle: 'Enter the PAN details of the person or company who legally owns the shop.',
+      isMandatory: true,
+      children: [
+        _buildFieldLabel('PAN Number*'),
+        AppSpacing.h6,
+        _buildTextInput(
+          controller: _c.panNumberController,
+          hint: 'ABCDE1234F',
+          textCapitalization: TextCapitalization.characters,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+            LengthLimitingTextInputFormatter(10),
+          ],
+        ),
+        AppSpacing.h14,
+        _buildFieldLabel('Full Name as per PAN*'),
+        AppSpacing.h6,
+        _buildTextInput(
+          controller: _c.panNameController,
+          hint: 'John Doe',
+          textCapitalization: TextCapitalization.words,
+        ),
+        AppSpacing.h14,
+        _buildFieldLabel('Upload Your PAN Card*'),
+        AppSpacing.h6,
+        _buildDocumentUpload(
+          type: DocType.pan,
+          file: _c.panFile,
+          emptyTitle: 'Tap to upload PAN Card',
+          subtitle: 'PNG, JPG or PDF up to 5MB',
+        ),
+      ],
+    );
+  }
 
+  // ---------------------------------------------------------------------------
+  // 2. AADHAAR CARD (mandatory)
+  // ---------------------------------------------------------------------------
+  Widget _buildAadhaarCard() {
+    return _buildSectionCard(
+      icon: Icons.badge_outlined,
+      title: 'AADHAAR CARD DETAILS*',
+      subtitle: 'Enter the 12-digit Aadhaar details of the person who legally owns the shop for identity verification.',
+      isMandatory: true,
+      children: [
+        _buildFieldLabel('Aadhaar Number*'),
+        AppSpacing.h6,
+        _buildTextInput(
+          controller: _c.aadhaarNumberController,
+          hint: '5482 9104 3821',
+          keyboardType: TextInputType.number,
+          inputFormatters: [_AadhaarInputFormatter()],
+        ),
+        AppSpacing.h14,
+        _buildFieldLabel('Full Name as per Aadhaar*'),
+        AppSpacing.h6,
+        _buildTextInput(
+          controller: _c.aadhaarNameController,
+          hint: 'John Doe',
+          textCapitalization: TextCapitalization.words,
+        ),
+        AppSpacing.h14,
+        _buildFieldLabel('Address as per Aadhaar*'),
+        AppSpacing.h6,
+        _buildTextInput(
+          controller: _c.aadhaarAddressController,
+          hint: 'Enter residential address...',
+          maxLines: 2,
+        ),
+        AppSpacing.h14,
+        _buildFieldLabel('Upload Your Aadhaar Card (Front & Back)*'),
+        AppSpacing.h6,
+        _buildDocumentUpload(
+          type: DocType.aadhaar,
+          file: _c.aadhaarFile,
+          emptyTitle: 'Tap to upload Aadhaar Card',
+          subtitle: 'PDF/JPEG/PNG < 5MB',
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. GST DETAILS (optional)
+  // ---------------------------------------------------------------------------
+  Widget _buildGstCard() {
+    return _buildSectionCard(
+      icon: Icons.receipt_long_outlined,
+      title: 'GST DETAILS',
+      subtitle: 'This should be linked to the PAN provided earlier for tax calculation.',
+      children: [
+        // Toggle GST Box
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF1F8F4),
+            borderRadius: BorderRadius.circular(12.0),
+            border: Border.all(color: const Color(0xFFD1E7DD)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Are you GST Registered?',
+                style: TextStyle(
+                  color: Color(0xFF165330),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Obx(
+                () => Switch(
+                  value: _c.isGstRegistered.value,
+                  onChanged: _c.toggleGst,
+                  activeThumbColor: Colors.white,
+                  activeTrackColor: AppColors.brandGreenDark,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Obx(() {
+          if (!_c.isGstRegistered.value) return const SizedBox.shrink();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AppSpacing.h14,
+              _buildFieldLabel('GSTIN (GST Identification Number) *'),
+              AppSpacing.h6,
+              _buildTextInput(
+                controller: _c.gstNumberController,
+                hint: '22AAAAA0000A1Z5',
+                textCapitalization: TextCapitalization.characters,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                  LengthLimitingTextInputFormatter(15),
+                ],
+              ),
+              AppSpacing.h14,
+              _buildFieldLabel('Legal Name of Business as per GST *'),
+              AppSpacing.h6,
+              _buildTextInput(
+                controller: _c.gstNameController,
+                hint: 'John Doe Trading',
+              ),
+              AppSpacing.h14,
+              _buildFieldLabel('Full Address of The Registered Business *'),
+              AppSpacing.h6,
+              _buildTextInput(
+                controller: _c.gstAddressController,
+                hint: 'Enter registered business address...',
+                maxLines: 2,
+              ),
+              AppSpacing.h14,
+              _buildFieldLabel('Upload Your GST Certificate *'),
+              AppSpacing.h6,
+              _buildDocumentUpload(
+                type: DocType.gst,
+                file: _c.gstFile,
+                emptyTitle: 'Tap to upload GST Certificate',
+                subtitle: 'PDF, PNG or JPG up to 5MB',
+              ),
+            ],
+          );
+        }),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. TRADE LICENSE (optional)
+  // ---------------------------------------------------------------------------
+  Widget _buildTradeLicenseCard() {
+    return _buildSectionCard(
+      icon: Icons.article_outlined,
+      title: 'TRADE LICENSE DETAILS',
+      subtitle: 'Local municipal trade license issued for operating the shop business.',
+      children: [
+        // Toggle Trade License Box
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFFDF5),
+            borderRadius: BorderRadius.circular(12.0),
+            border: Border.all(color: const Color(0xFFFDE68A)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Do you have a Trade License?',
+                style: TextStyle(
+                  color: Color(0xFF92400E),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Obx(
+                () => Row(
+                  children: [
+                    Text(
+                      _c.hasTradeLicense.value ? 'YES' : 'NO',
+                      style: TextStyle(
+                        color: _c.hasTradeLicense.value
+                            ? AppColors.brandGreenDark
+                            : const Color(0xFF94A3B8),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    AppSpacing.w6,
+                    Switch(
+                      value: _c.hasTradeLicense.value,
+                      onChanged: _c.toggleTradeLicense,
+                      activeThumbColor: Colors.white,
+                      activeTrackColor: AppColors.brandGreenDark,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Obx(() {
+          if (!_c.hasTradeLicense.value) return const SizedBox.shrink();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AppSpacing.h14,
+              _buildFieldLabel('Trade License Number*'),
+              AppSpacing.h6,
+              _buildTextInput(
+                controller: _c.tradeLicenseNumberController,
+                hint: 'TL-2024-89421',
+                textCapitalization: TextCapitalization.characters,
+              ),
+              AppSpacing.h14,
+              _buildFieldLabel('Issuing Authority / Municipal Corporation*'),
+              AppSpacing.h6,
+              _buildTextInput(
+                controller: _c.tradeIssuingAuthorityController,
+                hint: 'Municipal Corporation of Delhi',
+              ),
+              AppSpacing.h14,
+              _buildFieldLabel('Full Address on Trade License*'),
+              AppSpacing.h6,
+              _buildTextInput(
+                controller: _c.tradeAddressController,
+                hint: 'Enter address on the license...',
+                maxLines: 2,
+              ),
+              AppSpacing.h14,
+              _buildFieldLabel('Upload Your Trade License Certificate*'),
+              AppSpacing.h6,
+              _buildDocumentUpload(
+                type: DocType.tradeLicense,
+                file: _c.tradeFile,
+                emptyTitle: 'Tap to Upload',
+                subtitle: 'PDF/JPEG < 5MB',
+                dashed: true,
+              ),
+            ],
+          );
+        }),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // WIDGET BUILDERS
+  // ---------------------------------------------------------------------------
   Widget _buildSectionCard({
     required IconData icon,
     required String title,
@@ -671,7 +937,7 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
     required String hint,
     TextInputType keyboardType = TextInputType.text,
     TextCapitalization textCapitalization = TextCapitalization.none,
-    Widget? suffixIcon,
+    List<TextInputFormatter>? inputFormatters,
     int maxLines = 1,
   }) {
     return Container(
@@ -684,6 +950,7 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
         controller: controller,
         keyboardType: keyboardType,
         textCapitalization: textCapitalization,
+        inputFormatters: inputFormatters,
         maxLines: maxLines,
         style: const TextStyle(
           color: Color(0xFF1E293B),
@@ -692,23 +959,49 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
         ),
         decoration: InputDecoration(
           hintText: hint,
-          hintStyle: const TextStyle(
-            color: Color(0xFF94A3B8),
-            fontSize: 13.5,
+          hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13.5),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14.0,
+            vertical: 13.0,
           ),
-          suffixIcon: suffixIcon,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14.0, vertical: 13.0),
           border: InputBorder.none,
         ),
       ),
     );
   }
 
+  /// Shows the upload box, or the uploaded-file card once a file is picked.
+  Widget _buildDocumentUpload({
+    required DocType type,
+    required Rxn<PickedDocument> file,
+    required String emptyTitle,
+    required String subtitle,
+    bool dashed = false,
+  }) {
+    return Obx(() {
+      final doc = file.value;
+      if (doc == null) {
+        return _buildUploadBox(
+          title: emptyTitle,
+          subtitle: subtitle,
+          dashed: dashed,
+          onTap: () => _c.pickDocument(type),
+        );
+      }
+      return _buildUploadedFileCard(
+        doc: doc,
+        onInfo: () => _c.showFileInfo(type),
+        onReupload: () => _c.pickDocument(type),
+        onRemove: () => _c.removeDocument(type),
+      );
+    });
+  }
+
   Widget _buildUploadedFileCard({
-    required String fileName,
-    required String fileSizeInfo,
+    required PickedDocument doc,
+    required VoidCallback onInfo,
     required VoidCallback onReupload,
+    required VoidCallback onRemove,
   }) {
     return Container(
       padding: const EdgeInsets.all(12.0),
@@ -726,8 +1019,8 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
               color: const Color(0xFFFEF3C7),
               borderRadius: BorderRadius.circular(8.0),
             ),
-            child: const Icon(
-              Icons.image_outlined,
+            child: Icon(
+              doc.isPdf ? Icons.picture_as_pdf_outlined : Icons.image_outlined,
               color: AppColors.authTitleGold,
               size: 22,
             ),
@@ -738,7 +1031,9 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  fileName,
+                  doc.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Color(0xFF1E293B),
                     fontSize: 13,
@@ -746,7 +1041,7 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
                   ),
                 ),
                 Text(
-                  fileSizeInfo,
+                  '${doc.sizeText} • Uploaded',
                   style: const TextStyle(
                     color: Color(0xFF94A3B8),
                     fontSize: 11,
@@ -761,7 +1056,7 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
               size: 19,
               color: AppColors.brandGreenDark,
             ),
-            onPressed: () {},
+            onPressed: onInfo,
             constraints: const BoxConstraints(),
             padding: const EdgeInsets.all(6),
           ),
@@ -775,6 +1070,16 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
             constraints: const BoxConstraints(),
             padding: const EdgeInsets.all(6),
           ),
+          IconButton(
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 19,
+              color: Color(0xFFDC2626),
+            ),
+            onPressed: onRemove,
+            constraints: const BoxConstraints(),
+            padding: const EdgeInsets.all(6),
+          ),
         ],
       ),
     );
@@ -784,20 +1089,18 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
     required String title,
     required String subtitle,
     required VoidCallback onTap,
+    bool dashed = false,
   }) {
-    return InkWell(
+    final box = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12.0),
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 16.0, horizontal: 14.0),
         decoration: BoxDecoration(
-          color: const Color(0xFFF8FAFC),
+          color: dashed ? const Color(0xFFFBFDFC) : const Color(0xFFF8FAFC),
           borderRadius: BorderRadius.circular(12.0),
-          border: Border.all(
-            color: const Color(0xFFCBD5E1),
-            style: BorderStyle.solid,
-          ),
+          border: dashed ? null : Border.all(color: const Color(0xFFCBD5E1)),
         ),
         child: Row(
           children: [
@@ -808,8 +1111,10 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
                 color: const Color(0xFFE8F5E9),
                 borderRadius: BorderRadius.circular(8.0),
               ),
-              child: const Icon(
-                Icons.file_upload_outlined,
+              child: Icon(
+                dashed
+                    ? Icons.upload_file_outlined
+                    : Icons.file_upload_outlined,
                 color: AppColors.brandGreenDark,
                 size: 20,
               ),
@@ -821,16 +1126,20 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
-                      color: Color(0xFF1E293B),
+                    style: TextStyle(
+                      color: dashed
+                          ? AppColors.brandGreenDark
+                          : const Color(0xFF1E293B),
                       fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: dashed ? FontWeight.w700 : FontWeight.w600,
                     ),
                   ),
                   Text(
                     subtitle,
-                    style: const TextStyle(
-                      color: Color(0xFF94A3B8),
+                    style: TextStyle(
+                      color: dashed
+                          ? AppColors.authTitleGold
+                          : const Color(0xFF94A3B8),
                       fontSize: 11,
                     ),
                   ),
@@ -840,6 +1149,40 @@ class _ShopkeeperDocumentsScreenState extends State<ShopkeeperDocumentsScreen> {
           ],
         ),
       ),
+    );
+
+    if (!dashed) return box;
+
+    return CustomPaint(
+      painter: _DashedBorderPainter(
+        color: const Color(0xFFA7F3D0),
+        strokeWidth: 1.3,
+        radius: 12.0,
+      ),
+      child: box,
+    );
+  }
+}
+
+/// Formats Aadhaar input as "XXXX XXXX XXXX" (digits only, max 12).
+class _AadhaarInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    final limited = digits.length > 12 ? digits.substring(0, 12) : digits;
+
+    final buffer = StringBuffer();
+    for (var i = 0; i < limited.length; i++) {
+      if (i > 0 && i % 4 == 0) buffer.write(' ');
+      buffer.write(limited[i]);
+    }
+    final text = buffer.toString();
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
     );
   }
 }

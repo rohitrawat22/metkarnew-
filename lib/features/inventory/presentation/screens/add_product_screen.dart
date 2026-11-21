@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:metkart_vendor/features/inventory/controllers/inventory_controller.dart';
+
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
@@ -17,22 +19,27 @@ class AddProductScreen extends StatefulWidget {
 class _AddProductScreenState extends State<AddProductScreen> {
   final ScrollController _scrollController = ScrollController();
 
-  final TextEditingController _titleController =
-      TextEditingController(text: 'Organic Wildflower Honey 500g');
-  final TextEditingController _categoryController =
-      TextEditingController(text: 'dal , oil, staples , package food');
-  final TextEditingController _descController = TextEditingController(
-    text:
-        'Pure raw forest wildflower honey, naturally extracted with zero added sugar or preservatives. Rich in enzymes.',
+  final TextEditingController _titleController = TextEditingController(
+    text: 'Organic Wildflower Honey 500g',
   );
-  final TextEditingController _weightController =
-      TextEditingController(text: '500g');
-  final TextEditingController _expiryController =
-      TextEditingController(text: '12/31/2026');
-  final TextEditingController _tagController =
-      TextEditingController(text: 'Organic, Raw Honey, Cold-Extracted');
-  final TextEditingController _priceController =
-      TextEditingController(text: '450.00');
+  final TextEditingController _categoryController = TextEditingController(
+    text: 'dal , oil, staples , package food',
+  );
+  final TextEditingController _descController = TextEditingController(
+    text: 'Pure raw forest wildflower honey, naturally extracted with zero added sugar or preservatives. Rich in enzymes.',
+  );
+  final TextEditingController _weightController = TextEditingController(
+    text: '500g',
+  );
+  final TextEditingController _expiryController = TextEditingController(
+    text: '12/31/2026',
+  );
+  final TextEditingController _tagController = TextEditingController(
+    text: 'Organic, Raw Honey, Cold-Extracted',
+  );
+  final TextEditingController _priceController = TextEditingController(
+    text: '450.00',
+  );
 
   int _quantity = 10;
   final List<String> _uploadedImages = [
@@ -84,8 +91,10 @@ class _AddProductScreenState extends State<AddProductScreen> {
             ),
             AppSpacing.h12,
             ListTile(
-              leading: const Icon(Icons.camera_alt_outlined,
-                  color: AppColors.brandGreenDark),
+              leading: const Icon(
+                Icons.camera_alt_outlined,
+                color: AppColors.brandGreenDark,
+              ),
               title: const Text('Capture with Camera'),
               subtitle: const Text('Take high-resolution photo'),
               onTap: () {
@@ -93,12 +102,17 @@ class _AddProductScreenState extends State<AddProductScreen> {
                 setState(() {
                   _uploadedImages.add(AppAssets.productCoconutOil);
                 });
-                Get.snackbar('Image Uploaded', 'Camera photo added to gallery.');
+                Get.snackbar(
+                  'Image Uploaded',
+                  'Camera photo added to gallery.',
+                );
               },
             ),
             ListTile(
-              leading: const Icon(Icons.photo_library_outlined,
-                  color: AppColors.brandGreenDark),
+              leading: const Icon(
+                Icons.photo_library_outlined,
+                color: AppColors.brandGreenDark,
+              ),
               title: const Text('Choose from Gallery'),
               subtitle: const Text('Pick up to 3 image files'),
               onTap: () {
@@ -124,18 +138,14 @@ class _AddProductScreenState extends State<AddProductScreen> {
     }
 
     final price = double.tryParse(_priceController.text) ?? 240.0;
-    final newProduct = InventoryProduct(
+    final newProduct = ProductModel(
       id: 'MK-PRD-${DateTime.now().millisecondsSinceEpoch % 10000}',
       title: title,
       description: _descController.text.trim(),
-      stockText: 'Stock: $_quantity units',
-      stockQuantity: _quantity,
-      price: price,
-      imagePath: _uploadedImages.isNotEmpty
-          ? _uploadedImages.first
-          : AppAssets.productQuinoa,
+
+      vendorId: "",
+
       category: _categoryController.text.trim(),
-      sku: 'MK-SKU-${DateTime.now().millisecondsSinceEpoch % 1000}',
     );
 
     Get.back(result: newProduct);
@@ -247,9 +257,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
       ),
       decoration: const BoxDecoration(
         color: AppColors.brandGreenDark,
-        borderRadius: BorderRadius.vertical(
-          bottom: Radius.circular(24.0),
-        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24.0)),
         boxShadow: [
           BoxShadow(
             color: Color(0x18000000),
@@ -407,10 +415,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
           // Shelf Life / Expiry
           _buildFieldLabel('Shelf Life / Expiry'),
           const SizedBox(height: 6),
-          _buildTextInput(
-            controller: _expiryController,
-            hint: 'mm/dd/yyyy',
-          ),
+          _buildTextInput(controller: _expiryController, hint: 'mm/dd/yyyy'),
 
           AppSpacing.h14,
 
@@ -539,8 +544,10 @@ class _AddProductScreenState extends State<AddProductScreen> {
                               imgPath,
                               fit: BoxFit.cover,
                               errorBuilder: (context, error, stackTrace) {
-                                return const Icon(Icons.image_outlined,
-                                    color: Color(0xFF94A3B8));
+                                return const Icon(
+                                  Icons.image_outlined,
+                                  color: Color(0xFF94A3B8),
+                                );
                               },
                             ),
                           ),
@@ -637,8 +644,9 @@ class _AddProductScreenState extends State<AddProductScreen> {
                 Expanded(
                   child: TextField(
                     controller: _priceController,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     style: const TextStyle(
                       color: Color(0xFF1E293B),
                       fontSize: 13.5,
@@ -670,8 +678,11 @@ class _AddProductScreenState extends State<AddProductScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 IconButton(
-                  icon: const Icon(Icons.remove,
-                      size: 18, color: Color(0xFF64748B)),
+                  icon: const Icon(
+                    Icons.remove,
+                    size: 18,
+                    color: Color(0xFF64748B),
+                  ),
                   onPressed: () {
                     if (_quantity > 1) {
                       setState(() {
@@ -689,8 +700,11 @@ class _AddProductScreenState extends State<AddProductScreen> {
                   ),
                 ),
                 IconButton(
-                  icon:
-                      const Icon(Icons.add, size: 18, color: Color(0xFF64748B)),
+                  icon: const Icon(
+                    Icons.add,
+                    size: 18,
+                    color: Color(0xFF64748B),
+                  ),
                   onPressed: () {
                     setState(() {
                       _quantity++;
@@ -728,10 +742,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
               ),
               child: const Text(
                 'Save Draft',
-                style: TextStyle(
-                  fontSize: 14.0,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: TextStyle(fontSize: 14.0, fontWeight: FontWeight.w700),
               ),
             ),
           ),

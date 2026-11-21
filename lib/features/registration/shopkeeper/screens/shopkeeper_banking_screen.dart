@@ -1,15 +1,524 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:get/get.dart';
+// get and dio both export FormData / MultipartFile / Response -> hide get's
+import 'package:get/get.dart' hide FormData, MultipartFile, Response;
+import 'package:metkart_vendor/core/constants/app_spacing.dart';
+import 'package:metkart_vendor/features/api/dio.client.dart';
+import 'package:metkart_vendor/features/api/dio.errro.dart'; // AppDioErrorHandler
+import 'package:metkart_vendor/features/api/dioclient2.dart';
+import 'package:metkart_vendor/features/api/toast.dart'; // AppToast
+import 'package:metkart_vendor/features/registration/shopkeeper/screens/shopkeeper_delivery_menu_screen.dart'
+    show ShopkeeperDeliveryMenuModel;
+import 'package:metkart_vendor/features/registration/shopkeeper/screens/shopkeeper_documents_screen.dart'
+    show ShopkeeperDocumentsModel;
+import 'package:metkart_vendor/features/registration/shopkeeper/screens/shopkeeper_profile_location_screen.dart'
+    show ShopProfileLocationModel;
+
+import '../../../../routes/app_routes.dart';
+
+// TODO: adjust these three paths (models from the previous steps)
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../routes/app_routes.dart';
 import '../widgets/shopkeeper_header_bar.dart';
 import '../../common/widgets/registration_progress_bar.dart';
 
-/// Screen for Step 5 of Shopkeeper Onboarding:
-/// Bank Account Details, Passbook & Cancelled Cheque, and UPI Details.
+// =============================================================================
+// MODELS (every field is nullable so nothing can crash)
+// =============================================================================
+
+/// Passbook / cancelled cheque picked from the device.
+class PickedBankFile {
+  final String? path;
+  final String? name;
+  final int? sizeBytes;
+
+  const PickedBankFile({this.path, this.name, this.sizeBytes});
+
+  String get displayName => name ?? 'document';
+  bool get isPdf => displayName.toLowerCase().endsWith('.pdf');
+
+  String get sizeText {
+    final b = sizeBytes ?? 0;
+    if (b >= 1024 * 1024) return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
+    if (b >= 1024) return '${(b / 1024).toStringAsFixed(0)} KB';
+    return '$b B';
+  }
+}
+
+/// Bank details returned by the IFSC lookup.
+class IfscInfo {
+  final String? bank;
+  final String? branch;
+  final String? city;
+
+  const IfscInfo({this.bank, this.branch, this.city});
+
+  factory IfscInfo.fromJson(Map<String, dynamic> json) {
+    String? s(dynamic v) {
+      final t = v?.toString().trim();
+      return (t == null || t.isEmpty) ? null : t;
+    }
+
+    return IfscInfo(
+      bank: s(json['BANK']),
+      branch: s(json['BRANCH']),
+      city: s(json['CITY']),
+    );
+  }
+
+  /// "State Bank of India • Connaught Place"
+  String get label {
+    final parts = [bank, branch].whereType<String>().toList();
+    return parts.isEmpty ? 'Valid IFSC' : parts.join(' • ');
+  }
+}
+
+/// All values collected on the "Banking" screen (Step 5).
+class ShopkeeperBankingModel {
+  final String? accountNumber;
+  final String? ifscCode;
+  final String? accountType; // "Savings A/C" | "Current A/C"
+  final String? bankName;
+  final String? branchName;
+  final String? chequeFilePath;
+  final String? upiId;
+
+  const ShopkeeperBankingModel({
+    this.accountNumber,
+    this.ifscCode,
+    this.accountType,
+    this.bankName,
+    this.branchName,
+    this.chequeFilePath,
+    this.upiId,
+  });
+
+  /// "Savings A/C" -> "Savings", "Current A/C" -> "Current" (API format)
+  String? get accountTypeApi {
+    final t = accountType;
+    if (t == null) return null;
+    return t.replaceAll('A/C', '').trim();
+  }
+
+  Map<String, dynamic> toJson() => {
+    'accountNumber': accountNumber,
+    'ifscCode': ifscCode,
+    'accountType': accountType,
+    'bankName': bankName,
+    'branchName': branchName,
+    'chequeFilePath': chequeFilePath,
+    'upiId': upiId,
+  };
+}
+
+// =============================================================================
+// CONTROLLER
+// =============================================================================
+
+class ShopkeeperBankingController extends GetxController {
+  /// POST /api/vendor/onboarding/{onboardingType}/submit  (multipart/form-data)
+  /// Change this if your backend uses a different type name. It can also be
+  /// passed in Get.arguments['onboardingType'].
+  static const String defaultOnboardingType = 'shopkeeper';
+
+  static const int maxFileBytes = 5 * 1024 * 1024; // 5 MB
+  static final RegExp _ifscRegex = RegExp(r'^[A-Z]{4}0[A-Z0-9]{6}$');
+  static final RegExp _upiRegex = RegExp(
+    r'^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$',
+  );
+
+  final DioCttlient _dioClient = DioCttlient();
+
+  // ---- Bank account ----
+  final TextEditingController bankAccountController = TextEditingController();
+  final TextEditingController confirmAccountController =
+      TextEditingController();
+  final TextEditingController ifscController = TextEditingController();
+  final RxString accountType = 'Savings A/C'.obs;
+  final RxBool obscureAccount = true.obs;
+
+  // Mirrors of the text fields so the UI can react (mismatch / UPI badge)
+  final RxString account = ''.obs;
+  final RxString confirmAccount = ''.obs;
+  final RxString upiText = ''.obs;
+
+  // ---- IFSC lookup ----
+  final Rxn<IfscInfo> ifscInfo = Rxn<IfscInfo>();
+  final RxBool isIfscLoading = false.obs;
+  final RxString ifscError = ''.obs;
+  String _lastLookedUp = '';
+
+  // ---- Passbook / cheque ----
+  final Rxn<PickedBankFile> chequeFile = Rxn<PickedBankFile>();
+
+  // ---- UPI ----
+  final TextEditingController upiController = TextEditingController();
+
+  // ---- Submit ----
+  final RxBool isSubmitting = false.obs;
+
+  bool get isAccountMatched =>
+      confirmAccount.value.isEmpty || account.value == confirmAccount.value;
+
+  bool get isUpiValid => _upiRegex.hasMatch(upiText.value.trim());
+
+  @override
+  void onInit() {
+    super.onInit();
+    bankAccountController.addListener(
+      () => account.value = bankAccountController.text.trim(),
+    );
+    confirmAccountController.addListener(
+      () => confirmAccount.value = confirmAccountController.text.trim(),
+    );
+    upiController.addListener(() => upiText.value = upiController.text.trim());
+    ifscController.addListener(_onIfscChanged);
+  }
+
+  @override
+  void onClose() {
+    bankAccountController.dispose();
+    confirmAccountController.dispose();
+    ifscController.dispose();
+    upiController.dispose();
+    super.onClose();
+  }
+
+  void _notify(String title, String message) {
+    Get.snackbar(
+      title,
+      message,
+      snackPosition: SnackPosition.BOTTOM,
+      margin: const EdgeInsets.all(16),
+    );
+  }
+
+  void toggleObscure() => obscureAccount.value = !obscureAccount.value;
+
+  void setAccountType(String? v) {
+    if (v != null) accountType.value = v;
+  }
+
+  // ---------------------------------------------------------------------------
+  // IFSC lookup (public API: https://ifsc.razorpay.com/{IFSC})
+  // ---------------------------------------------------------------------------
+  void _onIfscChanged() {
+    final code = ifscController.text.trim().toUpperCase();
+
+    if (code.length != 11 || !_ifscRegex.hasMatch(code)) {
+      _lastLookedUp = '';
+      ifscInfo.value = null;
+      ifscError.value = code.length == 11 ? 'Invalid IFSC code format.' : '';
+      return;
+    }
+    if (code == _lastLookedUp) return;
+    _lastLookedUp = code;
+    _lookupIfsc(code);
+  }
+
+  Future<void> _lookupIfsc(String code) async {
+    try {
+      isIfscLoading.value = true;
+      ifscError.value = '';
+      ifscInfo.value = null;
+
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 10),
+          receiveTimeout: const Duration(seconds: 10),
+        ),
+      );
+      final res = await dio.get('https://ifsc.razorpay.com/$code');
+
+      // Ignore the answer if the user already changed the code
+      if (ifscController.text.trim().toUpperCase() != code) return;
+
+      final data = res.data;
+      if (data is Map) {
+        ifscInfo.value = IfscInfo.fromJson(Map<String, dynamic>.from(data));
+      } else {
+        ifscError.value = 'Could not verify IFSC code.';
+      }
+    } on DioException catch (e) {
+      if (ifscController.text.trim().toUpperCase() != code) return;
+      ifscError.value = e.response?.statusCode == 404
+          ? 'IFSC code not found.'
+          : 'Could not verify IFSC (check your connection).';
+    } catch (_) {
+      ifscError.value = 'Could not verify IFSC code.';
+    } finally {
+      isIfscLoading.value = false;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Passbook / cancelled cheque upload (PDF / PNG / JPG up to 5 MB)
+  // ---------------------------------------------------------------------------
+  Future<void> pickCheque() async {
+    try {
+      // file_picker ^12 static API. On older versions use
+      // FilePicker.platform.pickFiles(...) instead.
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg'],
+      );
+      if (file == null) return;
+
+      final path = file.path;
+      if (path == null) return;
+
+      final size = await File(path).length();
+      if (size > maxFileBytes) {
+        _notify('File too large', 'Please choose a file smaller than 5 MB.');
+        return;
+      }
+
+      chequeFile.value = PickedBankFile(
+        path: path,
+        name: file.name,
+        sizeBytes: size,
+      );
+    } catch (e) {
+      _notify('Error', 'Could not pick the file. Please try again.');
+    }
+  }
+
+  void removeCheque() => chequeFile.value = null;
+
+  // ---------------------------------------------------------------------------
+  // Validation
+  // ---------------------------------------------------------------------------
+  bool validate() {
+    final acc = account.value;
+    if (!RegExp(r'^[0-9]{9,18}$').hasMatch(acc)) {
+      _notify(
+        'Account Number',
+        'Enter a valid bank account number (9-18 digits).',
+      );
+      return false;
+    }
+    if (confirmAccount.value.isEmpty || acc != confirmAccount.value) {
+      _notify('Account Number', 'Account numbers do not match.');
+      return false;
+    }
+    final ifsc = ifscController.text.trim().toUpperCase();
+    if (!_ifscRegex.hasMatch(ifsc)) {
+      _notify('IFSC Code', 'Enter a valid 11-character IFSC code.');
+      return false;
+    }
+    if (ifscInfo.value == null && ifscError.value.isNotEmpty) {
+      _notify('IFSC Code', ifscError.value);
+      return false;
+    }
+    if (chequeFile.value == null) {
+      _notify(
+        'Passbook / Cheque',
+        'Please upload your passbook or cancelled cheque.',
+      );
+      return false;
+    }
+    if (!isUpiValid) {
+      _notify('UPI ID', 'Enter a valid UPI ID (e.g. mobile@upi).');
+      return false;
+    }
+    return true;
+  }
+
+  ShopkeeperBankingModel buildModel() {
+    return ShopkeeperBankingModel(
+      accountNumber: account.value.isEmpty ? null : account.value,
+      ifscCode: ifscController.text.trim().toUpperCase(),
+      accountType: accountType.value,
+      bankName: ifscInfo.value?.bank,
+      branchName: ifscInfo.value?.branch,
+      chequeFilePath: chequeFile.value?.path,
+      upiId: upiText.value.isEmpty ? null : upiText.value,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Final submit -> POST /api/vendor/onboarding/{type}/submit (multipart)
+  // ---------------------------------------------------------------------------
+  String _fileName(String path) => path.split(Platform.pathSeparator).last;
+
+  /// vendorId of the logged-in vendor.
+  /// TODO: read it from your stored login/session, e.g.
+  ///   GetStorage().read('vendorId')  or  your AuthController.
+  String? _vendorId(Map<String, dynamic> args) {
+    final v = args['vendorId']?.toString();
+    return (v == null || v.isEmpty) ? null : v;
+  }
+
+  Future<FormData> _buildFormData(
+    Map<String, dynamic> args,
+    ShopkeeperBankingModel banking,
+  ) async {
+    final profile = args['profile'] is ShopProfileLocationModel
+        ? args['profile'] as ShopProfileLocationModel
+        : null;
+    final delivery = args['deliveryMenu'] is ShopkeeperDeliveryMenuModel
+        ? args['deliveryMenu'] as ShopkeeperDeliveryMenuModel
+        : null;
+    final docs = args['documents'] is ShopkeeperDocumentsModel
+        ? args['documents'] as ShopkeeperDocumentsModel
+        : null;
+
+    final form = FormData();
+
+    // Adds a text field only when it has a value.
+    void field(String key, dynamic value) {
+      if (value == null) return;
+      final s = value.toString();
+      if (s.isEmpty) return;
+      form.fields.add(MapEntry(key, s));
+    }
+
+    // Adds a file field only when a file was picked.
+    Future<void> file(String key, String? path) async {
+      if (path == null || path.isEmpty) return;
+      form.files.add(
+        MapEntry(
+          key,
+          await MultipartFile.fromFile(path, filename: _fileName(path)),
+        ),
+      );
+    }
+
+    // ---- Text fields ----
+    // GST / trade license toggles from the Documents step
+    final gstOn = docs?.gstRegistered ?? false;
+    final tradeOn = docs?.tradeLicensePresent ?? false;
+
+    // ---- Text fields ----
+    field('vendorId', "6b013d97755db4285171c514"); // TODO: real vendorId
+    field('businessTypeId', args['businessTypeId']);
+    field('shopTypeId', args['shopTypeId']);
+    field('categoryId', profile?.productCategoryId);
+    field('shopkeeperName', profile?.shopName);
+    field('ownerFullName', profile?.ownerName);
+    field('email', profile?.email);
+    field(
+      'mobileNumber',
+      profile?.mobile == null ? null : '+91${profile!.mobile}',
+    );
+    field('area', profile?.area);
+    field('city', profile?.city);
+
+    // PAN
+    field('panNumber', docs?.panNumber);
+    field('panFullName', docs?.panName);
+
+    // GST: extra fields go only when the GST toggle is ON
+    field('gstRegistered', gstOn);
+    if (gstOn) {
+      field('gstNumber', docs?.gstNumber);
+      field('gstFullName', docs?.gstLegalName);
+      field('registeredBusinessAddress', docs?.gstAddress);
+    }
+
+    // Trade license: goes only when the toggle is ON
+    if (tradeOn) {
+      field('tradeLicenseNumber', docs?.tradeLicenseNumber);
+    }
+
+    // Bank
+    field('bankAccountNumber', banking.accountNumber);
+    field('bankAccountNumberConfirm', banking.accountNumber);
+    field('ifscCode', banking.ifscCode);
+    field('accountType', banking.accountTypeApi);
+
+    // ---- File fields ----
+    await file('panCard', docs?.panFilePath);
+    await file('aadhaarCard', docs?.aadhaarFilePath);
+    await file('storefrontPhotos', delivery?.storefrontImagePath);
+    if (gstOn) {
+      await file('gstCertificate', docs?.gstFilePath);
+    }
+    if (tradeOn) {
+      await file('tradeLicense', docs?.tradeLicenseFilePath);
+    }
+
+    return form;
+  }
+
+  Future<void> submit() async {
+    if (isSubmitting.value) return;
+    if (!validate()) return;
+
+    try {
+      isSubmitting.value = true;
+
+      final args = Get.arguments is Map
+          ? Map<String, dynamic>.from(Get.arguments as Map)
+          : <String, dynamic>{};
+
+      final type = args['onboardingType']?.toString() ?? defaultOnboardingType;
+      final form = await _buildFormData(args, buildModel());
+
+      final res = await _dioClient.post(
+        '/api/vendor/onboarding/$type/submit',
+        data: form,
+      );
+
+      final msg = res.data is Map ? res.data['message']?.toString() : null;
+
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        AppToast.success(msg ?? 'Registration submitted successfully.');
+        Get.offAllNamed(AppRoutes.shopkeeperSuccess);
+      } else {
+        throw Exception(msg ?? 'Registration failed.');
+      }
+    } on DioException catch (e) {
+      AppToast.failed(AppDioErrorHandler.getErrorMessage(e));
+    } catch (e) {
+      AppToast.failed(e.toString());
+    } finally {
+      isSubmitting.value = false;
+    }
+  }
+
+  void _debugPrintForm(String type, FormData form) {
+    if (!kDebugMode) return;
+
+    final fields = <String, dynamic>{};
+    for (final f in form.fields) {
+      fields[f.key] = f.value;
+    }
+
+    final files = form.files.map((f) {
+      return {
+        'key': f.key,
+        'filename': f.value.filename,
+        'size': f.value.length,
+        'contentType': f.value.contentType?.toString(),
+      };
+    }).toList();
+
+    final pretty = const JsonEncoder.withIndent('  ').convert({
+      'url': '/api/vendor/onboarding/$type/submit',
+      'fields': fields,
+      'files': files,
+    });
+
+    debugPrint('========== ONBOARDING FORM DATA ==========');
+    for (final line in pretty.split('\n')) {
+      debugPrint(line);
+    }
+    debugPrint('==========================================');
+  }
+}
+
+/// Step 5 of 5 (last step): Bank Account Details, Passbook & Cancelled Cheque,
+/// and UPI Details. Submitting here sends the whole registration.
 class ShopkeeperBankingScreen extends StatefulWidget {
   const ShopkeeperBankingScreen({super.key});
 
@@ -19,38 +528,23 @@ class ShopkeeperBankingScreen extends StatefulWidget {
 }
 
 class _ShopkeeperBankingScreenState extends State<ShopkeeperBankingScreen> {
-  // Bank Account Controllers
-  final TextEditingController _bankAccountController =
-      TextEditingController(text: '987654321234');
-  final TextEditingController _confirmAccountController =
-      TextEditingController(text: '987654321234');
-  final TextEditingController _ifscController =
-      TextEditingController(text: 'SBIN0001234');
-  String _accountType = 'Savings A/C';
-  bool _obscureBankAccount = true;
-
-  // Passbook / Cheque Controllers
-  bool _hasUploadedCheque = true;
-
-  // UPI Controllers
-  final TextEditingController _upiController =
-      TextEditingController(text: 'metkart.shop@okhdfcbank');
-
   final ScrollController _scrollController = ScrollController();
+  late final ShopkeeperBankingController _c;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = Get.put(ShopkeeperBankingController());
+  }
 
   @override
   void dispose() {
     _scrollController.dispose();
-    _bankAccountController.dispose();
-    _confirmAccountController.dispose();
-    _ifscController.dispose();
-    _upiController.dispose();
+    if (Get.isRegistered<ShopkeeperBankingController>()) {
+      Get.delete<ShopkeeperBankingController>();
+    }
     super.dispose();
   }
-
-  bool get _isAccountMatched =>
-      _confirmAccountController.text.isEmpty ||
-      _bankAccountController.text == _confirmAccountController.text;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +569,7 @@ class _ShopkeeperBankingScreenState extends State<ShopkeeperBankingScreen> {
                 children: [
                   SizedBox(height: headerHeight + 14.0),
 
-                  // Step Progress Line on the screen (Step 5 of 5)
+                  // Step Progress Line (Step 5 of 5)
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 20.0),
                     child: RegistrationProgressBar(
@@ -100,382 +594,23 @@ class _ShopkeeperBankingScreenState extends State<ShopkeeperBankingScreen> {
 
                   AppSpacing.h16,
 
-                  // CARD 1: BANK ACCOUNT DETAILS
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.account_balance_outlined,
-                      title: 'BANK ACCOUNT DETAILS',
-                      subtitle:
-                          'This is where MetKart will deposit your earnings.',
-                      children: [
-                        _buildFieldLabel('Bank Account Number*'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _bankAccountController,
-                          hint: 'Enter account number',
-                          keyboardType: TextInputType.number,
-                          obscureText: _obscureBankAccount,
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscureBankAccount
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                              size: 20,
-                              color: const Color(0xFF64748B),
-                            ),
-                            onPressed: () {
-                              setState(() {
-                                _obscureBankAccount = !_obscureBankAccount;
-                              });
-                            },
-                          ),
-                        ),
-                        AppSpacing.h14,
-                        _buildFieldLabel('Re-enter Bank Account Number*'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _confirmAccountController,
-                          hint: 'Re-enter account number',
-                          keyboardType: TextInputType.number,
-                          borderColor: _isAccountMatched
-                              ? null
-                              : const Color(0xFFEF4444),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                        if (!_isAccountMatched) ...[
-                          AppSpacing.h6,
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10.0,
-                              vertical: 6.0,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFEE2E2),
-                              borderRadius: BorderRadius.circular(6.0),
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(
-                                  Icons.error_outline,
-                                  color: Color(0xFFEF4444),
-                                  size: 16,
-                                ),
-                                AppSpacing.w6,
-                                Text(
-                                  'Account Number Mismatch',
-                                  style: TextStyle(
-                                    color: Color(0xFFB91C1C),
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        AppSpacing.h14,
-                        _buildFieldLabel('Enter IFSC Code*'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _ifscController,
-                          hint: 'SBIN0001234',
-                          textCapitalization: TextCapitalization.characters,
-                          suffixIcon: const Icon(
-                            Icons.check_circle_outline,
-                            color: AppColors.brandGreenDark,
-                            size: 20,
-                          ),
-                        ),
-                        AppSpacing.h4,
-                        const Padding(
-                          padding: EdgeInsets.only(left: 4.0),
-                          child: Text(
-                            'State Bank of India • Verified Branch',
-                            style: TextStyle(
-                              color: Color(0xFF64748B),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        AppSpacing.h14,
-                        _buildFieldLabel('Account Type*'),
-                        AppSpacing.h6,
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14.0),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12.0),
-                            border: Border.all(color: const Color(0xFFCBD5E1)),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: _accountType,
-                              isExpanded: true,
-                              icon: const Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                color: Color(0xFF64748B),
-                              ),
-                              items: const [
-                                DropdownMenuItem(
-                                  value: 'Savings A/C',
-                                  child: Text(
-                                    'Savings A/C',
-                                    style: TextStyle(
-                                      color: Color(0xFF1E293B),
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'Current A/C',
-                                  child: Text(
-                                    'Current A/C',
-                                    style: TextStyle(
-                                      color: Color(0xFF1E293B),
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(() {
-                                    _accountType = val;
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    child: _buildBankCard(),
                   ),
 
                   AppSpacing.h16,
 
-                  // CARD 2: PASSBOOK & CANCEL CHEQUE DETAILS
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.description_outlined,
-                      title: 'PASSBOOK & CANCEL CHEQUE DETAILS',
-                      subtitle:
-                          'Upload a clear copy of your bank passbook (front page) or cancelled cheque showing account number, name, and IFSC code.',
-                      children: [
-                        _buildFieldLabel(
-                            'Upload Passbook / Cancelled Cheque*'),
-                        AppSpacing.h8,
-                        if (_hasUploadedCheque)
-                          Container(
-                            padding: const EdgeInsets.all(12.0),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12.0),
-                              border: Border.all(
-                                color: const Color(0xFFE8DCBE),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFE8F5E9),
-                                    borderRadius: BorderRadius.circular(8.0),
-                                  ),
-                                  child: const Icon(
-                                    Icons.check,
-                                    color: AppColors.brandGreenDark,
-                                    size: 22,
-                                  ),
-                                ),
-                                AppSpacing.w12,
-                                const Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'cancelled_cheque.jpg',
-                                        style: TextStyle(
-                                          color: Color(0xFF1E293B),
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      Text(
-                                        '1.4 MB • Uploaded',
-                                        style: TextStyle(
-                                          color: Color(0xFF94A3B8),
-                                          fontSize: 11,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                GestureDetector(
-                                  onTap: () {
-                                    Get.snackbar(
-                                      'Re-upload',
-                                      'Select passbook or cheque image.',
-                                      snackPosition: SnackPosition.BOTTOM,
-                                    );
-                                  },
-                                  child: const Row(
-                                    children: [
-                                      Icon(
-                                        Icons.refresh_rounded,
-                                        size: 16,
-                                        color: AppColors.brandGreenDark,
-                                      ),
-                                      AppSpacing.w4,
-                                      Text(
-                                        'Re-upload',
-                                        style: TextStyle(
-                                          color: AppColors.brandGreenDark,
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else
-                          _buildUploadBox(
-                            title: 'Tap to upload Passbook / Cancelled Cheque',
-                            subtitle: 'PDF, JPEG, PNG (under 5 MB)',
-                            onTap: () {
-                              setState(() {
-                                _hasUploadedCheque = true;
-                              });
-                            },
-                          ),
-                        AppSpacing.h4,
-                        const Padding(
-                          padding: EdgeInsets.only(left: 4.0),
-                          child: Text(
-                            'Accepted formats: PDF, JPEG, PNG (under 5 MB)',
-                            style: TextStyle(
-                              color: Color(0xFF94A3B8),
-                              fontSize: 11,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    child: _buildChequeCard(),
                   ),
 
                   AppSpacing.h16,
 
-                  // CARD 3: UPI DETAILS
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.qr_code_2_rounded,
-                      title: 'UPI DETAILS',
-                      subtitle:
-                          'Add your UPI ID (VPA) for fast daily settlement and direct payment credit.',
-                      children: [
-                        _buildFieldLabel('Enter UPI ID / VPA*'),
-                        AppSpacing.h6,
-                        Container(
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12.0),
-                            border: Border.all(color: const Color(0xFFCBD5E1)),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _upiController,
-                                  style: const TextStyle(
-                                    color: Color(0xFF1E293B),
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  decoration: const InputDecoration(
-                                    hintText: 'e.g. mobile@upi',
-                                    hintStyle: TextStyle(
-                                      color: Color(0xFF94A3B8),
-                                      fontSize: 13.5,
-                                    ),
-                                    contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 14.0,
-                                      vertical: 13.0,
-                                    ),
-                                    border: InputBorder.none,
-                                  ),
-                                ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.only(right: 8.0),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10.0,
-                                    vertical: 6.0,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFE8F5E9),
-                                    borderRadius: BorderRadius.circular(20.0),
-                                    border: Border.all(
-                                      color: const Color(0xFFA7F3D0),
-                                    ),
-                                  ),
-                                  child: const Row(
-                                    children: [
-                                      Icon(
-                                        Icons.check_circle_outline,
-                                        size: 15,
-                                        color: AppColors.brandGreenDark,
-                                      ),
-                                      AppSpacing.w4,
-                                      Text(
-                                        'Verified',
-                                        style: TextStyle(
-                                          color: AppColors.brandGreenDark,
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        AppSpacing.h12,
-                        Row(
-                          children: [
-                            const Text(
-                              'Supported: ',
-                              style: TextStyle(
-                                color: Color(0xFF92400E),
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            AppSpacing.w6,
-                            _buildAppBadge('Google Pay'),
-                            AppSpacing.w6,
-                            _buildAppBadge('PhonePe'),
-                            AppSpacing.w6,
-                            _buildAppBadge('Paytm'),
-                            AppSpacing.w6,
-                            _buildAppBadge('BHIM'),
-                          ],
-                        ),
-                      ],
-                    ),
+                    child: _buildUpiCard(),
                   ),
 
                   AppSpacing.h16,
@@ -524,32 +659,43 @@ class _ShopkeeperBankingScreenState extends State<ShopkeeperBankingScreen> {
                     child: SizedBox(
                       width: double.infinity,
                       height: 50,
-                      child: ElevatedButton(
-                        onPressed: () {
-                          Get.offAllNamed(AppRoutes.shopkeeperSuccess);
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.brandGreenDark,
-                          foregroundColor: Colors.white,
-                          elevation: 2,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(25.0),
-                          ),
-                        ),
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              'VERIFY & PROCEED TO NEXT',
-                              style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.5,
-                              ),
+                      child: Obx(
+                        () => ElevatedButton(
+                          onPressed: _c.isSubmitting.value ? null : _c.submit,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.brandGreenDark,
+                            foregroundColor: Colors.white,
+                            disabledBackgroundColor: AppColors.brandGreenDark
+                                .withValues(alpha: 0.6),
+                            elevation: 2,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(25.0),
                             ),
-                            AppSpacing.w8,
-                            Icon(Icons.arrow_forward_rounded, size: 18),
-                          ],
+                          ),
+                          child: _c.isSubmitting.value
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      'VERIFY & PROCEED TO NEXT',
+                                      style: TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                    AppSpacing.w8,
+                                    Icon(Icons.arrow_forward_rounded, size: 18),
+                                  ],
+                                ),
                         ),
                       ),
                     ),
@@ -561,18 +707,441 @@ class _ShopkeeperBankingScreenState extends State<ShopkeeperBankingScreen> {
             ),
 
             // 2. SHOPKEEPER ONBOARDING APP BAR (Step 5 of 5)
-            const ShopkeeperHeaderBar(
-              currentStep: 5,
-              totalSteps: 5,
-            ),
+            const ShopkeeperHeaderBar(currentStep: 5, totalSteps: 5),
           ],
         ),
       ),
     );
   }
 
-  // --- WIDGET BUILDERS ---
+  // ---------------------------------------------------------------------------
+  // CARD 1: BANK ACCOUNT DETAILS
+  // ---------------------------------------------------------------------------
+  Widget _buildBankCard() {
+    return _buildSectionCard(
+      icon: Icons.account_balance_outlined,
+      title: 'BANK ACCOUNT DETAILS',
+      subtitle: 'This is where MetKart will deposit your earnings.',
+      children: [
+        _buildFieldLabel('Bank Account Number*'),
+        AppSpacing.h6,
+        Obx(
+          () => _buildTextInput(
+            controller: _c.bankAccountController,
+            hint: 'Enter account number',
+            keyboardType: TextInputType.number,
+            obscureText: _c.obscureAccount.value,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(18),
+            ],
+            suffixIcon: IconButton(
+              icon: Icon(
+                _c.obscureAccount.value
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 20,
+                color: const Color(0xFF64748B),
+              ),
+              onPressed: _c.toggleObscure,
+            ),
+          ),
+        ),
+        AppSpacing.h14,
+        _buildFieldLabel('Re-enter Bank Account Number*'),
+        AppSpacing.h6,
+        Obx(
+          () => _buildTextInput(
+            controller: _c.confirmAccountController,
+            hint: 'Re-enter account number',
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(18),
+            ],
+            borderColor: _c.isAccountMatched ? null : const Color(0xFFEF4444),
+          ),
+        ),
+        Obx(() {
+          if (_c.isAccountMatched) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 6.0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10.0,
+                vertical: 6.0,
+              ),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEE2E2),
+                borderRadius: BorderRadius.circular(6.0),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.error_outline, color: Color(0xFFEF4444), size: 16),
+                  AppSpacing.w6,
+                  Text(
+                    'Account Number Mismatch',
+                    style: TextStyle(
+                      color: Color(0xFFB91C1C),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+        AppSpacing.h14,
+        _buildFieldLabel('Enter IFSC Code*'),
+        AppSpacing.h6,
+        Obx(() {
+          Widget? suffix;
+          if (_c.isIfscLoading.value) {
+            suffix = const Padding(
+              padding: EdgeInsets.all(14.0),
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.brandGreenDark,
+                ),
+              ),
+            );
+          } else if (_c.ifscInfo.value != null) {
+            suffix = const Icon(
+              Icons.check_circle_outline,
+              color: AppColors.brandGreenDark,
+              size: 20,
+            );
+          }
 
+          return _buildTextInput(
+            controller: _c.ifscController,
+            hint: 'SBIN0001234',
+            textCapitalization: TextCapitalization.characters,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+              LengthLimitingTextInputFormatter(11),
+            ],
+            suffixIcon: suffix,
+            borderColor: _c.ifscError.value.isNotEmpty
+                ? const Color(0xFFEF4444)
+                : null,
+          );
+        }),
+        Obx(() {
+          final info = _c.ifscInfo.value;
+          final error = _c.ifscError.value;
+
+          if (info != null) {
+            return Padding(
+              padding: const EdgeInsets.only(top: 4.0, left: 4.0),
+              child: Text(
+                info.label,
+                style: const TextStyle(
+                  color: Color(0xFF64748B),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            );
+          }
+          if (error.isNotEmpty) {
+            return Padding(
+              padding: const EdgeInsets.only(top: 4.0, left: 4.0),
+              child: Text(
+                error,
+                style: const TextStyle(
+                  color: Color(0xFFB91C1C),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            );
+          }
+          return const SizedBox.shrink();
+        }),
+        AppSpacing.h14,
+        _buildFieldLabel('Account Type*'),
+        AppSpacing.h6,
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14.0),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12.0),
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+          ),
+          child: Obx(
+            () => DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: _c.accountType.value,
+                isExpanded: true,
+                icon: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: Color(0xFF64748B),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'Savings A/C',
+                    child: Text(
+                      'Savings A/C',
+                      style: TextStyle(
+                        color: Color(0xFF1E293B),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Current A/C',
+                    child: Text(
+                      'Current A/C',
+                      style: TextStyle(
+                        color: Color(0xFF1E293B),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+                onChanged: _c.setAccountType,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // CARD 2: PASSBOOK & CANCEL CHEQUE DETAILS
+  // ---------------------------------------------------------------------------
+  Widget _buildChequeCard() {
+    return _buildSectionCard(
+      icon: Icons.description_outlined,
+      title: 'PASSBOOK & CANCEL CHEQUE DETAILS',
+      subtitle: 'Upload a clear copy of your bank passbook (front page) or cancelled cheque showing account number, name, and IFSC code.',
+      children: [
+        _buildFieldLabel('Upload Passbook / Cancelled Cheque*'),
+        AppSpacing.h8,
+        Obx(() {
+          final doc = _c.chequeFile.value;
+          if (doc == null) {
+            return _buildUploadBox(
+              title: 'Tap to upload Passbook / Cancelled Cheque',
+              subtitle: 'PDF, JPEG, PNG (under 5 MB)',
+              onTap: _c.pickCheque,
+            );
+          }
+          return _buildUploadedCard(doc);
+        }),
+        AppSpacing.h4,
+        const Padding(
+          padding: EdgeInsets.only(left: 4.0),
+          child: Text(
+            'Accepted formats: PDF, JPEG, PNG (under 5 MB)',
+            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUploadedCard(PickedBankFile doc) {
+    return Container(
+      padding: const EdgeInsets.all(12.0),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12.0),
+        border: Border.all(color: const Color(0xFFE8DCBE)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE8F5E9),
+              borderRadius: BorderRadius.circular(8.0),
+            ),
+            child: Icon(
+              doc.isPdf ? Icons.picture_as_pdf_outlined : Icons.check,
+              color: AppColors.brandGreenDark,
+              size: 22,
+            ),
+          ),
+          AppSpacing.w12,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  doc.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF1E293B),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  '${doc.sizeText} • Uploaded',
+                  style: const TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          GestureDetector(
+            onTap: _c.pickCheque,
+            child: const Row(
+              children: [
+                Icon(
+                  Icons.refresh_rounded,
+                  size: 16,
+                  color: AppColors.brandGreenDark,
+                ),
+                AppSpacing.w4,
+                Text(
+                  'Re-upload',
+                  style: TextStyle(
+                    color: AppColors.brandGreenDark,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          AppSpacing.w6,
+          IconButton(
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 19,
+              color: Color(0xFFDC2626),
+            ),
+            onPressed: _c.removeCheque,
+            constraints: const BoxConstraints(),
+            padding: const EdgeInsets.all(6),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // CARD 3: UPI DETAILS
+  // ---------------------------------------------------------------------------
+  Widget _buildUpiCard() {
+    return _buildSectionCard(
+      icon: Icons.qr_code_2_rounded,
+      title: 'UPI DETAILS',
+      subtitle: 'Add your UPI ID (VPA) for fast daily settlement and direct payment credit.',
+      children: [
+        _buildFieldLabel('Enter UPI ID / VPA*'),
+        AppSpacing.h6,
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12.0),
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _c.upiController,
+                  keyboardType: TextInputType.emailAddress,
+                  style: const TextStyle(
+                    color: Color(0xFF1E293B),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  decoration: const InputDecoration(
+                    hintText: 'e.g. mobile@upi',
+                    hintStyle: TextStyle(
+                      color: Color(0xFF94A3B8),
+                      fontSize: 13.5,
+                    ),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 14.0,
+                      vertical: 13.0,
+                    ),
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+              // "Valid" badge appears once the UPI ID format is correct
+              Obx(() {
+                if (!_c.isUpiValid) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8.0),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10.0,
+                      vertical: 6.0,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE8F5E9),
+                      borderRadius: BorderRadius.circular(20.0),
+                      border: Border.all(color: const Color(0xFFA7F3D0)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.check_circle_outline,
+                          size: 15,
+                          color: AppColors.brandGreenDark,
+                        ),
+                        AppSpacing.w4,
+                        Text(
+                          'Valid',
+                          style: TextStyle(
+                            color: AppColors.brandGreenDark,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+        AppSpacing.h12,
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            const Text(
+              'Supported: ',
+              style: TextStyle(
+                color: Color(0xFF92400E),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            _buildAppBadge('Google Pay'),
+            _buildAppBadge('PhonePe'),
+            _buildAppBadge('Paytm'),
+            _buildAppBadge('BHIM'),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // WIDGET BUILDERS
+  // ---------------------------------------------------------------------------
   Widget _buildSectionCard({
     required IconData icon,
     required String title,
@@ -655,10 +1224,10 @@ class _ShopkeeperBankingScreenState extends State<ShopkeeperBankingScreen> {
     required String hint,
     TextInputType keyboardType = TextInputType.text,
     TextCapitalization textCapitalization = TextCapitalization.none,
+    List<TextInputFormatter>? inputFormatters,
     bool obscureText = false,
     Widget? suffixIcon,
     Color? borderColor,
-    ValueChanged<String>? onChanged,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -670,8 +1239,8 @@ class _ShopkeeperBankingScreenState extends State<ShopkeeperBankingScreen> {
         controller: controller,
         keyboardType: keyboardType,
         textCapitalization: textCapitalization,
+        inputFormatters: inputFormatters,
         obscureText: obscureText,
-        onChanged: onChanged,
         style: const TextStyle(
           color: Color(0xFF1E293B),
           fontSize: 13.5,
@@ -679,13 +1248,12 @@ class _ShopkeeperBankingScreenState extends State<ShopkeeperBankingScreen> {
         ),
         decoration: InputDecoration(
           hintText: hint,
-          hintStyle: const TextStyle(
-            color: Color(0xFF94A3B8),
-            fontSize: 13.5,
-          ),
+          hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13.5),
           suffixIcon: suffixIcon,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14.0, vertical: 13.0),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14.0,
+            vertical: 13.0,
+          ),
           border: InputBorder.none,
         ),
       ),
@@ -725,10 +1293,7 @@ class _ShopkeeperBankingScreenState extends State<ShopkeeperBankingScreen> {
         decoration: BoxDecoration(
           color: const Color(0xFFF8FAFC),
           borderRadius: BorderRadius.circular(12.0),
-          border: Border.all(
-            color: const Color(0xFFCBD5E1),
-            style: BorderStyle.solid,
-          ),
+          border: Border.all(color: const Color(0xFFCBD5E1)),
         ),
         child: Row(
           children: [

@@ -1,12 +1,16 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import '../../../../core/constants/app_assets.dart';
+import 'package:metkart_vendor/features/api/dio.client.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../domain/models/inventory_product.dart';
+import '../../controllers/inventory_controller.dart';
 
-/// Screen for editing an existing product in the inventory matching mockup design.
+/// Screen for editing an existing product (ProductModel from the API).
+/// Pass the product via: Get.toNamed(AppRoutes.editProduct, arguments: product)
+/// Returns the updated ProductModel on success.
 class EditProductScreen extends StatefulWidget {
   const EditProductScreen({super.key});
 
@@ -15,23 +19,27 @@ class EditProductScreen extends StatefulWidget {
 }
 
 class _EditProductScreenState extends State<EditProductScreen> {
+  final DioClient _dioClient = DioClient();
   final ScrollController _scrollController = ScrollController();
 
   late TextEditingController _nameController;
-  late TextEditingController _skuController;
+  late TextEditingController _weightController;
   late TextEditingController _descController;
   late TextEditingController _priceController;
 
-  late InventoryProduct _product;
+  ProductModel? _product;
   late int _stockQuantity;
   late String _selectedCategory;
-  late String _selectedImagePath;
+  late List<String> _categories;
+
+  bool _isSaving = false;
 
   bool _hasActiveOffer = true;
   String _offerTitle = 'Eco-Warrior Discount';
   String _offerSubtitle = '15% off for verified returnable packaging';
 
-  final List<String> _categories = [
+  final List<String> _defaultCategories = [
+    'Fresh Produce',
     'Staples',
     'Grains & Superfoods',
     'Edible Oils',
@@ -40,46 +48,39 @@ class _EditProductScreenState extends State<EditProductScreen> {
     'Household & Eco Living',
   ];
 
+  /// Auth headers for image requests (vendor image routes are protected).
+  /// TODO: return your real token, e.g. {'Authorization': 'Bearer $token'}
+  Map<String, String> get _imageHeaders => const {};
+
   @override
   void initState() {
     super.initState();
 
-    // Retrieve product passed as navigation argument or use realistic defaults
-    final argProduct = Get.arguments as InventoryProduct?;
-    _product = argProduct ??
-        InventoryProduct(
-          id: 'MK-PRD-101',
-          title: 'Organic Bamboo Fiber Tumbler',
-          description:
-              'Sustainably sourced bamboo fiber tumbler, perfect for hot or cold beverages. BPA-free and compostable at end of life.',
-          stockText: 'Stock: 150 units',
-          stockQuantity: 150,
-          price: 240.0,
-          imagePath: AppAssets.productQuinoa,
-          category: 'Staples',
-          sku: 'ECO-BAM-001',
-        );
+    // Product passed as navigation argument (may be null / wrong type)
+    final args = Get.arguments;
+    _product = args is ProductModel ? args : null;
+    final p = _product;
 
-    _nameController = TextEditingController(text: _product.title);
-    _skuController = TextEditingController(
-      text: _product.sku.isNotEmpty ? _product.sku : 'ECO-BAM-001',
-    );
-    _descController = TextEditingController(text: _product.description);
-    _priceController = TextEditingController(
-      text: _product.price.toStringAsFixed(0),
-    );
+    _nameController = TextEditingController(text: p?.title ?? '');
+    _weightController = TextEditingController(text: p?.weightVolume ?? '');
+    _descController = TextEditingController(text: p?.description ?? '');
+    _priceController = TextEditingController(text: p?.price ?? '');
 
-    _stockQuantity = _product.stockQuantity > 0 ? _product.stockQuantity : 150;
-    _selectedCategory = _categories.contains(_product.category)
-        ? _product.category
-        : _categories.first;
-    _selectedImagePath = _product.imagePath;
+    _stockQuantity = p?.quantityValue ?? 0;
+
+    // Make sure the product's own category exists in the dropdown
+    _categories = [..._defaultCategories];
+    final cat = (p?.category ?? '').trim();
+    if (cat.isNotEmpty && !_categories.contains(cat)) {
+      _categories.insert(0, cat);
+    }
+    _selectedCategory = cat.isNotEmpty ? cat : _categories.first;
   }
 
   @override
   void dispose() {
     _nameController.dispose();
-    _skuController.dispose();
+    _weightController.dispose();
     _descController.dispose();
     _priceController.dispose();
     _scrollController.dispose();
@@ -117,21 +118,29 @@ class _EditProductScreenState extends State<EditProductScreen> {
             ),
             AppSpacing.h12,
             ListTile(
-              leading: const Icon(Icons.camera_alt_outlined, color: AppColors.brandGreenDark),
+              leading: const Icon(
+                Icons.camera_alt_outlined,
+                color: AppColors.brandGreenDark,
+              ),
               title: const Text('Capture with Camera'),
               subtitle: const Text('Take a clear product pack photo'),
               onTap: () {
                 Get.back();
-                Get.snackbar('Camera', 'Photo captured and updated.');
+                // TODO: integrate image_picker + upload endpoint
+                Get.snackbar('Camera', 'Image upload is not connected yet.');
               },
             ),
             ListTile(
-              leading: const Icon(Icons.photo_library_outlined, color: AppColors.brandGreenDark),
+              leading: const Icon(
+                Icons.photo_library_outlined,
+                color: AppColors.brandGreenDark,
+              ),
               title: const Text('Select from Gallery'),
               subtitle: const Text('Choose JPG/PNG file from storage'),
               onTap: () {
                 Get.back();
-                Get.snackbar('Gallery', 'Photo selected and updated.');
+                // TODO: integrate image_picker + upload endpoint
+                Get.snackbar('Gallery', 'Image upload is not connected yet.');
               },
             ),
             AppSpacing.h16,
@@ -143,7 +152,9 @@ class _EditProductScreenState extends State<EditProductScreen> {
 
   void _onAddOffer() {
     final titleCtrl = TextEditingController(text: 'Seasonal Green Deal');
-    final descCtrl = TextEditingController(text: '10% instant rebate on eco orders');
+    final descCtrl = TextEditingController(
+      text: '10% instant rebate on eco orders',
+    );
 
     Get.bottomSheet(
       Container(
@@ -205,7 +216,10 @@ class _EditProductScreenState extends State<EditProductScreen> {
                     _offerSubtitle = descCtrl.text.trim();
                   });
                   Get.back();
-                  Get.snackbar('Offer Added', 'Promotional deal activated for this item.');
+                  Get.snackbar(
+                    'Offer Added',
+                    'Promotional deal activated for this item.',
+                  );
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.brandGreenDark,
@@ -214,7 +228,10 @@ class _EditProductScreenState extends State<EditProductScreen> {
                     borderRadius: BorderRadius.circular(24.0),
                   ),
                 ),
-                child: const Text('Activate Offer', style: TextStyle(fontWeight: FontWeight.w800)),
+                child: const Text(
+                  'Activate Offer',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
               ),
             ),
             AppSpacing.h16,
@@ -224,36 +241,79 @@ class _EditProductScreenState extends State<EditProductScreen> {
     );
   }
 
-  void _onSaveChanges() {
+  Future<void> _onSaveChanges() async {
+    final p = _product;
+    if (p == null || (p.id ?? '').isEmpty) {
+      Get.snackbar('Error', 'No product selected to edit.');
+      return;
+    }
+
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       Get.snackbar('Required', 'Product name cannot be empty.');
       return;
     }
 
-    final price = double.tryParse(_priceController.text) ?? _product.price;
+    final price = double.tryParse(_priceController.text.trim());
+    if (price == null || price < 0) {
+      Get.snackbar('Invalid price', 'Please enter a valid price.');
+      return;
+    }
 
-    _product.title = name;
-    _product.sku = _skuController.text.trim();
-    _product.description = _descController.text.trim();
-    _product.category = _selectedCategory;
-    _product.price = price;
-    _product.stockQuantity = _stockQuantity;
-    _product.stockText = 'Stock: $_stockQuantity units';
-    _product.imagePath = _selectedImagePath;
+    try {
+      setState(() => _isSaving = true);
 
-    Get.back(result: true);
+      final body = {
+        'title': name,
+        'category': _selectedCategory,
+        'description': _descController.text.trim(),
+        'weightVolume': _weightController.text.trim(),
+        'price': price,
+        'availableQuantity': _stockQuantity,
+      };
 
-    Get.snackbar(
-      'Product Updated',
-      '${_product.title} has been updated in your inventory.',
-      snackPosition: SnackPosition.BOTTOM,
-      backgroundColor: AppColors.brandGreenDark,
-      colorText: Colors.white,
-      duration: const Duration(seconds: 2),
-      margin: const EdgeInsets.all(16),
-      borderRadius: 12,
-    );
+      // NOTE: assumed endpoint/method. Change to match your backend
+      // (PUT or PATCH). If DioClient has no put(), add it there.
+      final res = await _dioClient.put(
+        '/api/vendor/products/${p.id}',
+        data: body,
+      );
+
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        final updated = p.copyWith(
+          title: name,
+          category: _selectedCategory,
+          description: _descController.text.trim(),
+          weightVolume: _weightController.text.trim(),
+          price: price.toString(),
+          availableQuantity: _stockQuantity.toString(),
+        );
+
+        Get.back(result: updated);
+
+        Get.snackbar(
+          'Product Updated',
+          '${updated.displayTitle} has been updated in your inventory.',
+          snackPosition: SnackPosition.BOTTOM,
+          backgroundColor: AppColors.brandGreenDark,
+          colorText: Colors.white,
+          duration: const Duration(seconds: 2),
+          margin: const EdgeInsets.all(16),
+          borderRadius: 12,
+        );
+      } else {
+        final msg = res.data is Map ? res.data['message']?.toString() : null;
+        throw Exception(msg ?? 'Failed to update product.');
+      }
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      final msg = data is Map ? data['message']?.toString() : null;
+      Get.snackbar('Update failed', msg ?? e.message ?? 'Network error.');
+    } catch (e) {
+      Get.snackbar('Update failed', e.toString());
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   @override
@@ -282,7 +342,6 @@ class _EditProductScreenState extends State<EditProductScreen> {
                   children: [
                     AppSpacing.h16,
 
-                    // Screen Section Heading: Edit Products
                     const Text(
                       'Edit Products',
                       style: TextStyle(
@@ -345,9 +404,7 @@ class _EditProductScreenState extends State<EditProductScreen> {
       ),
       decoration: const BoxDecoration(
         color: AppColors.brandGreenDark,
-        borderRadius: BorderRadius.vertical(
-          bottom: Radius.circular(24.0),
-        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24.0)),
         boxShadow: [
           BoxShadow(
             color: Color(0x18000000),
@@ -430,7 +487,18 @@ class _EditProductScreenState extends State<EditProductScreen> {
   // ---------------------------------------------------------------------------
   // Product Image Section with "Replace Image" floating button
   // ---------------------------------------------------------------------------
+  Widget _buildImagePlaceholder() {
+    return Container(
+      color: const Color(0xFFE2E8F0),
+      child: const Center(
+        child: Icon(Icons.image_outlined, size: 48, color: Color(0xFF94A3B8)),
+      ),
+    );
+  }
+
   Widget _buildProductImageSection() {
+    final imageUrl = _product?.coverImageUrl(InventoryController.baseUrl) ?? '';
+
     return Column(
       children: [
         Stack(
@@ -442,22 +510,28 @@ class _EditProductScreenState extends State<EditProductScreen> {
                 height: 165.0,
                 width: double.infinity,
                 color: const Color(0xFFF1F5F9),
-                child: Image.asset(
-                  _selectedImagePath,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      color: const Color(0xFFE2E8F0),
-                      child: const Center(
-                        child: Icon(
-                          Icons.image_outlined,
-                          size: 48,
-                          color: Color(0xFF94A3B8),
-                        ),
+                child: imageUrl.isEmpty
+                    ? _buildImagePlaceholder()
+                    : Image.network(
+                        imageUrl,
+                        headers: _imageHeaders,
+                        fit: BoxFit.cover,
+                        loadingBuilder: (context, child, progress) {
+                          if (progress == null) return child;
+                          return const Center(
+                            child: SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.brandGreenDark,
+                              ),
+                            ),
+                          );
+                        },
+                        errorBuilder: (context, error, stackTrace) =>
+                            _buildImagePlaceholder(),
                       ),
-                    );
-                  },
-                ),
               ),
             ),
 
@@ -511,7 +585,6 @@ class _EditProductScreenState extends State<EditProductScreen> {
 
         AppSpacing.h8,
 
-        // Recommended size note
         const Text(
           'Recommended size: 1200 x 800px (JPG, PNG)',
           style: TextStyle(
@@ -531,18 +604,7 @@ class _EditProductScreenState extends State<EditProductScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16.0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20.0),
-        border: Border.all(color: const Color(0xFFF1E4C3), width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06000000),
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
-      ),
+      decoration: _cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -592,16 +654,11 @@ class _EditProductScreenState extends State<EditProductScreen> {
                   fontWeight: FontWeight.w600,
                 ),
                 items: _categories.map((cat) {
-                  return DropdownMenuItem<String>(
-                    value: cat,
-                    child: Text(cat),
-                  );
+                  return DropdownMenuItem<String>(value: cat, child: Text(cat));
                 }).toList(),
                 onChanged: (newCat) {
                   if (newCat != null) {
-                    setState(() {
-                      _selectedCategory = newCat;
-                    });
+                    setState(() => _selectedCategory = newCat);
                   }
                 },
               ),
@@ -610,12 +667,12 @@ class _EditProductScreenState extends State<EditProductScreen> {
 
           AppSpacing.h14,
 
-          // SKU (Optional)
-          _buildFieldLabel('SKU (Optional)'),
+          // Weight / Volume
+          _buildFieldLabel('Weight / Volume'),
           const SizedBox(height: 6),
           _buildTextInput(
-            controller: _skuController,
-            hint: 'e.g., ECO-BAM-001',
+            controller: _weightController,
+            hint: 'e.g., 1 kg, 500 ml',
           ),
 
           AppSpacing.h14,
@@ -640,18 +697,7 @@ class _EditProductScreenState extends State<EditProductScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16.0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20.0),
-        border: Border.all(color: const Color(0xFFF1E4C3), width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06000000),
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
-      ),
+      decoration: _cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -690,7 +736,12 @@ class _EditProductScreenState extends State<EditProductScreen> {
                 Expanded(
                   child: TextField(
                     controller: _priceController,
-                    keyboardType: TextInputType.number,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                    ],
                     style: const TextStyle(
                       color: Color(0xFF1E293B),
                       fontSize: 13.5,
@@ -698,7 +749,7 @@ class _EditProductScreenState extends State<EditProductScreen> {
                     ),
                     decoration: const InputDecoration(
                       border: InputBorder.none,
-                      hintText: '0',
+                      hintText: '0.00',
                     ),
                   ),
                 ),
@@ -722,12 +773,14 @@ class _EditProductScreenState extends State<EditProductScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 IconButton(
-                  icon: const Icon(Icons.remove, size: 18, color: Color(0xFF64748B)),
+                  icon: const Icon(
+                    Icons.remove,
+                    size: 18,
+                    color: Color(0xFF64748B),
+                  ),
                   onPressed: () {
                     if (_stockQuantity > 0) {
-                      setState(() {
-                        _stockQuantity--;
-                      });
+                      setState(() => _stockQuantity--);
                     }
                   },
                 ),
@@ -740,12 +793,12 @@ class _EditProductScreenState extends State<EditProductScreen> {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.add, size: 18, color: Color(0xFF64748B)),
-                  onPressed: () {
-                    setState(() {
-                      _stockQuantity++;
-                    });
-                  },
+                  icon: const Icon(
+                    Icons.add,
+                    size: 18,
+                    color: Color(0xFF64748B),
+                  ),
+                  onPressed: () => setState(() => _stockQuantity++),
                 ),
               ],
             ),
@@ -762,18 +815,7 @@ class _EditProductScreenState extends State<EditProductScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16.0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20.0),
-        border: Border.all(color: const Color(0xFFF1E4C3), width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06000000),
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
-      ),
+      decoration: _cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -879,9 +921,7 @@ class _EditProductScreenState extends State<EditProductScreen> {
                       color: Color(0xFFDC2626),
                     ),
                     onPressed: () {
-                      setState(() {
-                        _hasActiveOffer = false;
-                      });
+                      setState(() => _hasActiveOffer = false);
                       Get.snackbar(
                         'Offer Removed',
                         'Deal removed from this product.',
@@ -919,13 +959,12 @@ class _EditProductScreenState extends State<EditProductScreen> {
   Widget _buildBottomActionButtons() {
     return Row(
       children: [
-        // Cancel Button
         Expanded(
           flex: 1,
           child: SizedBox(
             height: 48,
             child: ElevatedButton(
-              onPressed: () => Get.back(),
+              onPressed: _isSaving ? null : () => Get.back(),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFF1F5F9),
                 foregroundColor: const Color(0xFF475569),
@@ -936,22 +975,18 @@ class _EditProductScreenState extends State<EditProductScreen> {
               ),
               child: const Text(
                 'Cancel',
-                style: TextStyle(
-                  fontSize: 14.0,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: TextStyle(fontSize: 14.0, fontWeight: FontWeight.w700),
               ),
             ),
           ),
         ),
         const SizedBox(width: 12),
-        // Save Changes Button
         Expanded(
           flex: 2,
           child: SizedBox(
             height: 48,
             child: ElevatedButton(
-              onPressed: _onSaveChanges,
+              onPressed: _isSaving ? null : _onSaveChanges,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.brandGreenDark,
                 foregroundColor: Colors.white,
@@ -960,14 +995,23 @@ class _EditProductScreenState extends State<EditProductScreen> {
                   borderRadius: BorderRadius.circular(24.0),
                 ),
               ),
-              child: const Text(
-                'Save Changes',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.3,
-                ),
-              ),
+              child: _isSaving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'Save Changes',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
             ),
           ),
         ),
@@ -975,7 +1019,24 @@ class _EditProductScreenState extends State<EditProductScreen> {
     );
   }
 
-  // Helper Field Label
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
+  BoxDecoration _cardDecoration() {
+    return BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(20.0),
+      border: Border.all(color: const Color(0xFFF1E4C3), width: 1.2),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x06000000),
+          blurRadius: 8,
+          offset: Offset(0, 3),
+        ),
+      ],
+    );
+  }
+
   Widget _buildFieldLabel(String label) {
     return Text(
       label,
@@ -988,7 +1049,6 @@ class _EditProductScreenState extends State<EditProductScreen> {
     );
   }
 
-  // Helper Text Input
   Widget _buildTextInput({
     required TextEditingController controller,
     required String hint,

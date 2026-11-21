@@ -80,7 +80,7 @@ lib/
 │   ├── inventory/                  # Products catalog and management
 │   │   ├── bindings/               # InventoryBinding
 │   │   ├── controllers/            # InventoryController
-│   │   ├── domain/models/          # InventoryProduct
+│   │   ├── domain/models/          # ProductModle
 │   │   └── presentation/
 │   │       └── screens/            # Inventory, AddProduct, EditProduct
 │   ├── orders/                     # Incoming, in-progress, completed orders

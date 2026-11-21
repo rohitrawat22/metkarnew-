@@ -1,4 +1,5 @@
 import 'package:get/get.dart';
+
 import '../app_routes.dart';
 import '../../features/auth/bindings/auth_binding.dart';
 import '../../features/auth/presentation/screens/create_new_password_screen.dart';
@@ -22,7 +23,7 @@ class AuthRoutes {
     ),
     GetPage(
       name: AppRoutes.verifyOtp,
-      page: () => const VerifyOtpScreen(),
+      page: () => const VerifyOtpScreen(email: ""),
       binding: AuthBinding(),
       transition: Transition.rightToLeftWithFade,
     ),

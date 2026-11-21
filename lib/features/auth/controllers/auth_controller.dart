@@ -1,6 +1,12 @@
 import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:metkart_vendor/features/api/dio.client.dart';
+import 'package:metkart_vendor/features/api/dio.errro.dart';
+import 'package:metkart_vendor/features/api/toast.dart';
+
 import '../../../routes/app_routes.dart';
 
 /// GetX controller managing authentication state, OTP timers, and credentials.
@@ -10,13 +16,11 @@ class AuthController extends GetxController {
     6,
     (_) => TextEditingController(),
   );
-  final List<FocusNode> otpFocusNodes = List.generate(
-    6,
-    (_) => FocusNode(),
-  );
+  final List<FocusNode> otpFocusNodes = List.generate(6, (_) => FocusNode());
 
   final RxBool isLoading = false.obs;
   final RxInt resendTimer = 45.obs;
+  DioClient _dioClient = DioClient();
   final RxBool canResend = false.obs;
   Timer? _timer;
 
@@ -71,47 +75,41 @@ class AuthController extends GetxController {
     isLoading.value = false;
 
     // Navigate to OTP verification screen
-    Get.toNamed(
-      AppRoutes.verifyOtp,
-      arguments: {'email': email},
-    );
+    Get.toNamed(AppRoutes.verifyOtp, arguments: {'email': email});
   }
 
   /// Verify OTP action
-  Future<void> verifyOtp() async {
-    final otp = otpControllers.map((c) => c.text).join();
-    if (otp.length < 6) {
-      Get.snackbar(
-        'Incomplete Code',
-        'Please enter all 6 digits of the verification code.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.white,
-        colorText: Colors.black,
-        margin: const EdgeInsets.all(16),
+  Future<void> verifyOtp({required String mail}) async {
+    try {
+      final otp = otpControllers.map((c) => c.text.trim()).join();
+
+      if (otp.length != 6) {
+        AppToast.failed("Please enter all 6 digits of the verification code.");
+        return;
+      }
+
+      final res = await _dioClient.post(
+        "/api/vendor/auth/verify-otp",
+        data: {"otp": otp, "email": mail},
       );
-      return;
-    }
 
-    isLoading.value = true;
-    await Future.delayed(const Duration(milliseconds: 700));
-    isLoading.value = false;
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        AppToast.success(res.data['message'] ?? "OTP verified successfully.");
 
-    if (Get.arguments is Map && Get.arguments['isReset'] == true) {
-      Get.toNamed(AppRoutes.resetPassword);
-      return;
-    }
+        if (Get.arguments is Map && Get.arguments['isReset'] == true) {
+          Get.toNamed(AppRoutes.resetPassword);
+          return;
+        }
 
-    // Successful OTP verification notification and navigation
-    Get.snackbar(
-      'Success',
-      'Account verified successfully!',
-      snackPosition: SnackPosition.BOTTOM,
-      backgroundColor: Colors.white,
-      colorText: const Color(0xFF155331),
-      margin: const EdgeInsets.all(16),
-    );
-
-    Get.offAllNamed(AppRoutes.startJourney);
+        Get.offAllNamed(AppRoutes.startJourney);
+      } else {
+        throw Exception(res.data['message'] ?? "OTP verification failed.");
+      }
+    } on DioException catch (e) {
+      AppToast.failed(AppDioErrorHandler.getErrorMessage(e));
+    } catch (e) {
+      AppToast.failed(e.toString());
+    } finally {}
   }
 
   /// Resend OTP action

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
@@ -9,7 +10,8 @@ import '../widgets/auth_footer.dart';
 import '../widgets/otp_input_fields.dart';
 
 class VerifyOtpScreen extends StatelessWidget {
-  const VerifyOtpScreen({super.key});
+  final String email;
+  const VerifyOtpScreen({super.key, required this.email});
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +33,10 @@ class VerifyOtpScreen extends StatelessWidget {
                   constraints: BoxConstraints(minHeight: constraints.maxHeight),
                   child: IntrinsicHeight(
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24.0,
+                        vertical: 16.0,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
@@ -52,7 +57,10 @@ class VerifyOtpScreen extends StatelessWidget {
                           // 2. White Auth Card
                           Container(
                             width: double.infinity,
-                            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 28.0),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24.0,
+                              vertical: 28.0,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.surface,
                               borderRadius: BorderRadius.circular(28.0),
@@ -124,7 +132,6 @@ class VerifyOtpScreen extends StatelessWidget {
                                 OtpInputFields(
                                   controllers: controller.otpControllers,
                                   focusNodes: controller.otpFocusNodes,
-                                  onCompleted: (_) => controller.verifyOtp(),
                                 ),
 
                                 AppSpacing.h20,
@@ -150,7 +157,8 @@ class VerifyOtpScreen extends StatelessWidget {
                                                   ? AppColors.authButtonGreen
                                                   : AppColors.textPrimary,
                                               fontWeight: FontWeight.w700,
-                                              decoration: controller.canResend.value
+                                              decoration:
+                                                  controller.canResend.value
                                                   ? TextDecoration.underline
                                                   : TextDecoration.none,
                                             ),
@@ -169,15 +177,22 @@ class VerifyOtpScreen extends StatelessWidget {
                                   height: 50,
                                   child: Obx(
                                     () => ElevatedButton(
-                                      onPressed: controller.isLoading.value
-                                          ? null
-                                          : controller.verifyOtp,
+                                      onPressed: () {
+                                        if (controller.isLoading.value) {
+                                          return;
+                                        } else {
+                                          controller.verifyOtp(mail: email);
+                                        }
+                                      },
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppColors.authButtonGreen,
+                                        backgroundColor:
+                                            AppColors.authButtonGreen,
                                         foregroundColor: AppColors.textLight,
                                         elevation: 0,
                                         shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(14),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
                                         ),
                                       ),
                                       child: controller.isLoading.value
@@ -186,9 +201,10 @@ class VerifyOtpScreen extends StatelessWidget {
                                               height: 20,
                                               child: CircularProgressIndicator(
                                                 strokeWidth: 2.2,
-                                                valueColor: AlwaysStoppedAnimation<Color>(
-                                                  Colors.white,
-                                                ),
+                                                valueColor:
+                                                    AlwaysStoppedAnimation<
+                                                      Color
+                                                    >(Colors.white),
                                               ),
                                             )
                                           : const Text(

@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+
 import '../../../../core/core.dart';
 import '../../../../routes/app_routes.dart';
 import '../../controllers/inventory_controller.dart';
-import '../../domain/models/inventory_product.dart';
 
 /// Inventory Screen matching the provided MetKart Vendor design.
+/// Products are loaded from the API (/api/vendor/products) via InventoryController.
 class InventoryScreen extends StatefulWidget {
   const InventoryScreen({super.key});
 
@@ -27,20 +28,21 @@ class _InventoryScreenState extends State<InventoryScreen> {
     super.dispose();
   }
 
-  void _onEditProduct(InventoryProduct product) async {
-    final result = await Get.toNamed(
-      AppRoutes.editProduct,
-      arguments: product,
-    );
-    if (result == true) {
-      _controller.products.refresh();
+  /// Auth headers for image requests (vendor image routes are protected).
+  /// TODO: return your real token, e.g. {'Authorization': 'Bearer $token'}
+  Map<String, String> get _imageHeaders => const {};
+
+  Future<void> _onEditProduct(ProductModel product) async {
+    final result = await Get.toNamed(AppRoutes.editProduct, arguments: product);
+    if (result == true || result is ProductModel) {
+      _controller.fetchProducts();
     }
   }
 
-  void _onAddNewProduct() async {
+  Future<void> _onAddNewProduct() async {
     final result = await Get.toNamed(AppRoutes.addProduct);
-    if (result != null && result is InventoryProduct) {
-      _controller.products.insert(0, result);
+    if (result != null) {
+      _controller.fetchProducts();
     }
   }
 
@@ -62,79 +64,101 @@ class _InventoryScreenState extends State<InventoryScreen> {
             // 1. TOP GREEN HEADER BAR
             _buildTopGreenHeader(),
 
-            // 2. SCROLLABLE CONTENT (Search + Title + Cards)
+            // 2. SCROLLABLE CONTENT (Search + Categories + Title + Cards)
             Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                physics: const ClampingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AppSpacing.h16,
+              child: RefreshIndicator(
+                color: AppColors.brandGreenDark,
+                onRefresh: _controller.fetchProducts,
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: ClampingScrollPhysics(),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AppSpacing.h16,
 
-                    // Search Bar
-                    _buildSearchBar(),
+                      // Search Bar
+                      _buildSearchBar(),
 
-                    AppSpacing.h16,
+                      AppSpacing.h12,
 
-                    // Section Heading: Inventory
-                    Obx(
-                      () => Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Inventory',
-                            style: TextStyle(
-                              color: AppColors.authTitleGold,
-                              fontSize: 18.0,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10.0,
-                              vertical: 4.0,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFD6EAE0),
-                              borderRadius: BorderRadius.circular(12.0),
-                            ),
-                            child: Text(
-                              '${_controller.filteredProducts.length} Items',
-                              style: const TextStyle(
-                                color: AppColors.brandGreenDark,
-                                fontSize: 11.5,
+                      // Category chips (built from API data)
+                      _buildCategoryChips(),
+
+                      AppSpacing.h12,
+
+                      // Section Heading: Inventory
+                      Obx(
+                        () => Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Inventory',
+                              style: TextStyle(
+                                color: AppColors.authTitleGold,
+                                fontSize: 18.0,
                                 fontWeight: FontWeight.w800,
+                                letterSpacing: 0.2,
                               ),
                             ),
-                          ),
-                        ],
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10.0,
+                                vertical: 4.0,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFD6EAE0),
+                                borderRadius: BorderRadius.circular(12.0),
+                              ),
+                              child: Text(
+                                '${_controller.filteredProducts.length} Items',
+                                style: const TextStyle(
+                                  color: AppColors.brandGreenDark,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
 
-                    AppSpacing.h14,
+                      AppSpacing.h14,
 
-                    // Product Cards List
-                    Obx(() {
-                      final filtered = _controller.filteredProducts;
-                      if (filtered.isEmpty) {
-                        return _buildEmptyState();
-                      }
-                      return ListView.separated(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 16.0),
-                        itemBuilder: (context, index) {
-                          return _buildProductCard(filtered[index]);
-                        },
-                      );
-                    }),
+                      // Product Cards List (loading / error / empty / data)
+                      Obx(() {
+                        final loading = _controller.isLoading.value;
+                        final error = _controller.errorMessage.value;
+                        final hasProducts = _controller.products.isNotEmpty;
+                        final filtered = _controller.filteredProducts;
 
-                    const SizedBox(height: 80.0), // Padding above bottom nav
-                  ],
+                        if (loading && !hasProducts) {
+                          return _buildLoadingState();
+                        }
+                        if (error.isNotEmpty && !hasProducts) {
+                          return _buildErrorState(error);
+                        }
+                        if (filtered.isEmpty) {
+                          return _buildEmptyState(hasProducts: hasProducts);
+                        }
+                        return ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 16.0),
+                          itemBuilder: (context, index) {
+                            return _buildProductCard(filtered[index]);
+                          },
+                        );
+                      }),
+
+                      const SizedBox(height: 80.0), // Padding above bottom nav
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -161,9 +185,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
       ),
       decoration: const BoxDecoration(
         color: AppColors.brandGreenDark,
-        borderRadius: BorderRadius.vertical(
-          bottom: Radius.circular(24.0),
-        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24.0)),
         boxShadow: [
           BoxShadow(
             color: Color(0x18000000),
@@ -295,9 +317,63 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   // ---------------------------------------------------------------------------
+  // Category Chips
+  // ---------------------------------------------------------------------------
+  Widget _buildCategoryChips() {
+    return Obx(() {
+      final cats = _controller.categories;
+      final selected = _controller.selectedCategory.value;
+
+      // Only "All" exists -> nothing to filter by
+      if (cats.length <= 1) return const SizedBox.shrink();
+
+      return SizedBox(
+        height: 36,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: cats.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            final cat = cats[index];
+            final isSelected = cat == selected;
+            return GestureDetector(
+              onTap: () => _controller.setCategory(cat),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isSelected ? AppColors.brandGreenDark : Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: isSelected
+                        ? AppColors.brandGreenDark
+                        : AppColors.border,
+                  ),
+                ),
+                child: Text(
+                  cat,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: isSelected ? Colors.white : AppColors.brandGreenDark,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    });
+  }
+
+  // ---------------------------------------------------------------------------
   // Product Card matching mockup design
   // ---------------------------------------------------------------------------
-  Widget _buildProductCard(InventoryProduct product) {
+  Widget _buildProductCard(ProductModel product) {
+    final imageUrl = product.coverImageUrl(InventoryController.baseUrl);
+    final description = product.displayDescription;
+    final weight = product.displayWeight;
+
     return GestureDetector(
       onTap: () => _onEditProduct(product),
       child: Container(
@@ -318,29 +394,63 @@ class _InventoryScreenState extends State<InventoryScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. PRODUCT IMAGE
+            // 1. PRODUCT IMAGE (safe when images is null/empty)
             ClipRRect(
               borderRadius: BorderRadius.circular(14.0),
-              child: Container(
-                height: 155.0,
-                width: double.infinity,
-                color: const Color(0xFFF8FAFC),
-                child: Image.asset(
-                  product.imagePath,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      color: const Color(0xFFE2E8F0),
-                      child: const Center(
-                        child: Icon(
-                          Icons.image_outlined,
-                          size: 44,
-                          color: Color(0xFF94A3B8),
+              child: Stack(
+                children: [
+                  Container(
+                    height: 155.0,
+                    width: double.infinity,
+                    color: const Color(0xFFF8FAFC),
+                    child: imageUrl.isEmpty
+                        ? _buildImagePlaceholder()
+                        : Image.network(
+                            imageUrl,
+                            headers: _imageHeaders,
+                            fit: BoxFit.cover,
+                            loadingBuilder: (context, child, progress) {
+                              if (progress == null) return child;
+                              return const Center(
+                                child: SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColors.brandGreenDark,
+                                  ),
+                                ),
+                              );
+                            },
+                            errorBuilder: (context, error, stackTrace) =>
+                                _buildImagePlaceholder(),
+                          ),
+                  ),
+                  if (product.isDraft)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF59E0B),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          'DRAFT',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                          ),
                         ),
                       ),
-                    );
-                  },
-                ),
+                    ),
+                ],
               ),
             ),
 
@@ -348,7 +458,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
             // 2. PRODUCT TITLE
             Text(
-              product.title,
+              product.displayTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: AppColors.authTitleGold,
                 fontSize: 15.5,
@@ -360,16 +472,29 @@ class _InventoryScreenState extends State<InventoryScreen> {
             const SizedBox(height: 4),
 
             // 3. PRODUCT DESCRIPTION
-            Text(
-              product.description,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 11.5,
-                height: 1.35,
+            if (description.isNotEmpty)
+              Text(
+                description,
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 11.5,
+                  height: 1.35,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+
+            if (weight.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                '${product.displayCategory} • $weight',
+                style: const TextStyle(
+                  color: AppColors.textTertiary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
 
             AppSpacing.h10,
 
@@ -391,7 +516,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '₹${product.price.toStringAsFixed(0)}',
+                      product.displayPrice,
                       style: const TextStyle(
                         color: AppColors.brandGreenDark,
                         fontSize: 20.0,
@@ -409,10 +534,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     decoration: BoxDecoration(
                       color: const Color(0xFFF8FAFC),
                       shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.border,
-                        width: 1.0,
-                      ),
+                      border: Border.all(color: AppColors.border, width: 1.0),
                     ),
                     child: const Center(
                       child: Icon(
@@ -431,10 +553,82 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
   }
 
+  Widget _buildImagePlaceholder() {
+    return Container(
+      color: const Color(0xFFE2E8F0),
+      child: const Center(
+        child: Icon(Icons.image_outlined, size: 44, color: Color(0xFF94A3B8)),
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------------------
-  // Empty State when Search yields no results
+  // Loading State
   // ---------------------------------------------------------------------------
-  Widget _buildEmptyState() {
+  Widget _buildLoadingState() {
+    return const SizedBox(
+      width: double.infinity,
+      height: 240,
+      child: Center(
+        child: CircularProgressIndicator(color: AppColors.brandGreenDark),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Error State
+  // ---------------------------------------------------------------------------
+  Widget _buildErrorState(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 40.0, horizontal: 20.0),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.cloud_off_rounded,
+            size: 48,
+            color: Color(0xFF94A3B8),
+          ),
+          AppSpacing.h12,
+          const Text(
+            'Could not load products',
+            style: TextStyle(
+              fontSize: 16.0,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12.0,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          AppSpacing.h16,
+          ElevatedButton.icon(
+            onPressed: _controller.fetchProducts,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Retry'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.brandGreenDark,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20.0),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Empty State (no products yet, or search/filter yields nothing)
+  // ---------------------------------------------------------------------------
+  Widget _buildEmptyState({required bool hasProducts}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 40.0, horizontal: 20.0),
@@ -447,16 +641,18 @@ class _InventoryScreenState extends State<InventoryScreen> {
               color: AppColors.brandGreenLight,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
-              Icons.search_off_rounded,
+            child: Icon(
+              hasProducts
+                  ? Icons.search_off_rounded
+                  : Icons.inventory_2_outlined,
               size: 34,
               color: AppColors.brandGreenDark,
             ),
           ),
           AppSpacing.h16,
-          const Text(
-            'No matching products found',
-            style: TextStyle(
+          Text(
+            hasProducts ? 'No matching products found' : 'No products yet',
+            style: const TextStyle(
               fontSize: 16.0,
               fontWeight: FontWeight.w800,
               color: AppColors.textPrimary,
@@ -465,7 +661,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
           const SizedBox(height: 4),
           Obx(
             () => Text(
-              'Try adjusting your search query for "${_controller.searchQuery.value}".',
+              hasProducts
+                  ? (_controller.searchQuery.value.isNotEmpty
+                        ? 'Try adjusting your search query for "${_controller.searchQuery.value}".'
+                        : 'No products in this category.')
+                  : 'Tap the + button to add your first product.',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 12.0,
@@ -473,20 +673,23 @@ class _InventoryScreenState extends State<InventoryScreen> {
               ),
             ),
           ),
-          AppSpacing.h16,
-          ElevatedButton(
-            onPressed: () {
-              _controller.searchController.clear();
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.brandGreenDark,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20.0),
+          if (hasProducts) ...[
+            AppSpacing.h16,
+            ElevatedButton(
+              onPressed: () {
+                _controller.searchController.clear();
+                _controller.setCategory('All');
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandGreenDark,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20.0),
+                ),
               ),
+              child: const Text('Clear Filters'),
             ),
-            child: const Text('Clear Search'),
-          ),
+          ],
         ],
       ),
     );
@@ -513,9 +716,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(
-          top: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
-        ),
+        border: Border(top: BorderSide(color: Color(0xFFE2E8F0), width: 1.0)),
         boxShadow: [
           BoxShadow(
             color: Color(0x0A000000),
@@ -601,9 +802,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
               left: 20,
               right: 20,
             ),
-            decoration: const BoxDecoration(
-              color: AppColors.brandGreenDark,
-            ),
+            decoration: const BoxDecoration(color: AppColors.brandGreenDark),
             child: Row(
               children: [
                 Container(
@@ -757,4 +956,3 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
   }
 }
-
