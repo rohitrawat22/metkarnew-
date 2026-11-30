@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:metkart_vendor/features/api/pre.service.dart';
+
 import '../../../../core/core.dart';
 import '../../../../routes/app_routes.dart';
 import '../../controllers/dashboard_controller.dart';
@@ -94,9 +96,7 @@ class _MainDashboardScreenState extends State<MainDashboardScreen> {
       width: double.infinity,
       decoration: const BoxDecoration(
         color: AppColors.brandGreenDark,
-        borderRadius: BorderRadius.vertical(
-          bottom: Radius.circular(30.0),
-        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(30.0)),
         boxShadow: [
           BoxShadow(
             color: Color(0x18000000),
@@ -611,11 +611,7 @@ class _MainDashboardScreenState extends State<MainDashboardScreen> {
                 color: AppColors.brandGreenDark,
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                icon,
-                size: 22,
-                color: AppColors.appBarTitleGold,
-              ),
+              child: Icon(icon, size: 22, color: AppColors.appBarTitleGold),
             ),
             AppSpacing.h8,
             Text(
@@ -974,9 +970,7 @@ class _MainDashboardScreenState extends State<MainDashboardScreen> {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(
-          top: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
-        ),
+        border: Border(top: BorderSide(color: Color(0xFFE2E8F0), width: 1.0)),
         boxShadow: [
           BoxShadow(
             color: Color(0x0A000000),
@@ -1062,9 +1056,7 @@ class _MainDashboardScreenState extends State<MainDashboardScreen> {
               left: 20,
               right: 20,
             ),
-            decoration: const BoxDecoration(
-              color: AppColors.brandGreenDark,
-            ),
+            decoration: const BoxDecoration(color: AppColors.brandGreenDark),
             child: Row(
               children: [
                 Container(
@@ -1203,7 +1195,8 @@ class _MainDashboardScreenState extends State<MainDashboardScreen> {
                   ),
                   onTap: () {
                     Get.back();
-                    Get.offAllNamed(AppRoutes.startJourney);
+                    PrefService.clear();
+                    Get.offAllNamed(AppRoutes.splash);
                   },
                 ),
               ],

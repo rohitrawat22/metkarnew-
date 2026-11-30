@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+
 import '../../../../core/core.dart';
 import '../../../../routes/app_routes.dart';
 import '../../controllers/orders_controller.dart';
@@ -74,7 +75,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 16.0),
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: 16.0),
                         itemBuilder: (context, index) {
                           final order = filtered[index];
                           if (order.status == OrderFilterStatus.inProgress &&
@@ -114,9 +116,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       ),
       decoration: const BoxDecoration(
         color: AppColors.brandGreenDark,
-        borderRadius: BorderRadius.vertical(
-          bottom: Radius.circular(24.0),
-        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24.0)),
         boxShadow: [
           BoxShadow(
             color: Color(0x18000000),
@@ -230,10 +230,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
           const SizedBox(height: 3),
           const Text(
             'Manage incoming requests and active deliveries.',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 12.0,
-            ),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12.0),
           ),
           AppSpacing.h14,
           Center(
@@ -266,14 +263,18 @@ class _OrdersScreenState extends State<OrdersScreen> {
           // Tab 2: In Progress
           _buildFilterTab(
             title: 'In Progress',
-            badgeCount: _controller.inProgressCount > 0 ? _controller.inProgressCount : null,
+            badgeCount: _controller.inProgressCount > 0
+                ? _controller.inProgressCount
+                : null,
             status: OrderFilterStatus.inProgress,
           ),
           AppSpacing.w8,
           // Tab 3: Completed
           _buildFilterTab(
             title: 'Completed',
-            badgeCount: _controller.completedCount > 0 ? _controller.completedCount : null,
+            badgeCount: _controller.completedCount > 0
+                ? _controller.completedCount
+                : null,
             status: OrderFilterStatus.completed,
           ),
         ],
@@ -598,8 +599,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
             Row(
               children: [
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8.0, vertical: 3.0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8.0,
+                    vertical: 3.0,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.brandGreenDark,
                     borderRadius: BorderRadius.circular(10.0),
@@ -726,9 +729,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(
-          top: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
-        ),
+        border: Border(top: BorderSide(color: Color(0xFFE2E8F0), width: 1.0)),
         boxShadow: [
           BoxShadow(
             color: Color(0x0A000000),
@@ -814,9 +815,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
               left: 20,
               right: 20,
             ),
-            decoration: const BoxDecoration(
-              color: AppColors.brandGreenDark,
-            ),
+            decoration: const BoxDecoration(color: AppColors.brandGreenDark),
             child: Row(
               children: [
                 Container(
@@ -922,7 +921,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   ),
                   onTap: () {
                     Get.back();
-                    Get.offAllNamed(AppRoutes.startJourney);
+                    Get.offAllNamed(AppRoutes.splash);
                   },
                 ),
               ],

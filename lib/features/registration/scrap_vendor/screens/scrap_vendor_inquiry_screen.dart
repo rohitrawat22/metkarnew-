@@ -1,26 +1,25 @@
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../routes/app_routes.dart';
-import '../../common/widgets/registration_header_bar.dart';
-import '../../common/widgets/registration_progress_bar.dart';
+import '../controllers/scrap_vendor_controller.dart';
+import '../widgets/scrap_header_bar.dart';
 
-/// Screen for Scrap Vendor Franchise Initial Inquiry & Territory Check (Step 1 of 2).
+/// Screen 2 & 3 in Figma: Phase 1 - Territory Check & Franchise Initial Inquiry.
 ///
-/// Collects:
-/// - Applicant full name
-/// - Mobile number with +91 country code
-/// - Email address
-/// - Proposed franchise pincode / area
-/// - City & State
-/// - Current business type
-/// - Godown / storage space availability (YES / NO)
-/// - Estimated security deposit readiness
-///
-/// Features standard RegistrationHeaderBar with 'Step 1 of 2' and dynamic progress line.
+/// Features:
+/// - Curved Green MetKart Header Bar
+/// - STEP 1 OF 2 progress indicator with Phase 1 circular badge (50%)
+/// - Full Name input
+/// - Mobile Number with +91 prefix & 'Notify via WhatsApp' checkbox
+/// - Pincode verification field with location pin icon
+/// - Godown / Storage Space dropdown
+/// - Warehouse Yard photo banner with MetKart tagline overlay
+/// - Important Note card for WhatsApp OTP verification
+/// - 'Proceed to Digital Agreement ->' CTA button
 class ScrapVendorInquiryScreen extends StatefulWidget {
   const ScrapVendorInquiryScreen({super.key});
 
@@ -31,83 +30,22 @@ class ScrapVendorInquiryScreen extends StatefulWidget {
 
 class _ScrapVendorInquiryScreenState extends State<ScrapVendorInquiryScreen> {
   final ScrollController _scrollController = ScrollController();
+  late final ScrapVendorController _controller;
 
-  final TextEditingController _fullNameController =
-      TextEditingController(text: 'Ramesh Kumar');
-  final TextEditingController _phoneController =
-      TextEditingController(text: '9876543210');
-  final TextEditingController _emailController =
-      TextEditingController(text: 'ramesh@example.com');
-  final TextEditingController _pincodeController =
-      TextEditingController(text: '400001 - Andheri West');
-  final TextEditingController _cityStateController =
-      TextEditingController(text: 'Mumbai, Maharashtra');
-
-  String _selectedBusinessType = 'Scrap Merchant / Yard Owner';
-  bool _hasGodownSpace = true;
-  String _selectedDepositReadiness = 'Ready immediately (₹10,000)';
-
-  final List<String> _businessTypeOptions = [
-    'Scrap Merchant / Yard Owner',
-    'Waste Collector / Kabaddi Business',
-    'Logistics / Transport Provider',
-    'Independent Trader / Dealer',
-    'New Entrepreneur',
-    'Other Business',
-  ];
-
-  final List<String> _depositReadinessOptions = [
-    'Ready immediately (₹10,000)',
-    'Ready in 1-2 weeks (₹5,000 - ₹10,000)',
-    'Require financing / installment plan',
-    'Need more details',
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _controller = ScrapVendorController.ensure();
+  }
 
   @override
   void dispose() {
     _scrollController.dispose();
-    _fullNameController.dispose();
-    _phoneController.dispose();
-    _emailController.dispose();
-    _pincodeController.dispose();
-    _cityStateController.dispose();
     super.dispose();
-  }
-
-  void _onProceedToAgreement() {
-    if (_fullNameController.text.trim().isEmpty) {
-      Get.snackbar(
-        'Required Field Missing',
-        'Please enter applicant full name',
-        snackPosition: SnackPosition.BOTTOM,
-      );
-      return;
-    }
-    if (_phoneController.text.trim().isEmpty) {
-      Get.snackbar(
-        'Required Field Missing',
-        'Please enter 10-digit mobile number',
-        snackPosition: SnackPosition.BOTTOM,
-      );
-      return;
-    }
-    if (_pincodeController.text.trim().isEmpty) {
-      Get.snackbar(
-        'Required Field Missing',
-        'Please enter proposed franchise pincode / area',
-        snackPosition: SnackPosition.BOTTOM,
-      );
-      return;
-    }
-
-    // Navigate to Scrap Vendor Digital Agreement screen
-    Get.toNamed(AppRoutes.scrapVendorAgreement);
   }
 
   @override
   Widget build(BuildContext context) {
-    final headerHeight = RegistrationHeaderBar.getHeight(context);
-
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -116,275 +54,404 @@ class _ScrapVendorInquiryScreenState extends State<ScrapVendorInquiryScreen> {
       ),
       child: Scaffold(
         backgroundColor: const Color(0xFFF8F9FA),
-        body: Stack(
-          children: [
-            // 1. SCROLLABLE CONTENT (Layer 1: Scrolls under the green header)
-            SingleChildScrollView(
-              controller: _scrollController,
-              physics: const ClampingScrollPhysics(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(height: headerHeight + 14.0),
+        body: SingleChildScrollView(
+          controller: _scrollController,
+          physics: const ClampingScrollPhysics(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 1. CURVED GREEN METKART HEADER BAR (Matching Figma)
+              const ScrapHeaderBar(showBack: true),
 
-                  // Step Progress Line on the screen (Step 3 of 5)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20.0),
-                    child: RegistrationProgressBar(
-                      currentStep: 3,
-                      totalSteps: 5,
-                      height: 4.5,
-                    ),
-                  ),
+              AppSpacing.h16,
 
-                  AppSpacing.h16,
-
-                  // ================= MAIN FORM CARD =================
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(18.0),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(22.0),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x08000000),
-                            blurRadius: 10,
-                            offset: Offset(0, 3),
+              // 2. STEP 1 OF 2 & PHASE 1 - TERRITORY CHECK BADGE
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Text(
+                          '— STEP 1 OF 2',
+                          style: TextStyle(
+                            color: Color(0xFF64748B),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
                           ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Card Title in Gold
-                          const Text(
-                            'Submit Initial Inquiry',
-                            style: TextStyle(
+                        ),
+                      ],
+                    ),
+                    AppSpacing.h6,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Phase 1 - Territory Check',
+                          style: TextStyle(
+                            color: AppColors.authTitleGold,
+                            fontSize: 18.0,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                        // Circular 50% Indicator
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            shape: BoxShape.circle,
+                            border: Border.all(
                               color: AppColors.authTitleGold,
-                              fontSize: 18.0,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.2,
+                              width: 1.6,
                             ),
                           ),
-                          AppSpacing.h4,
-                          const Text(
-                            'Check Pincode availability for your MetKart Scrap Franchise.',
-                            style: TextStyle(
-                              color: Color(0xFF64748B),
-                              fontSize: 12.0,
-                              height: 1.35,
+                          child: const Center(
+                            child: Text(
+                              '50%',
+                              style: TextStyle(
+                                color: Color(0xFFB45309),
+                                fontSize: 10.0,
+                                fontWeight: FontWeight.w900,
+                              ),
                             ),
                           ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
 
-                          AppSpacing.h16,
+              AppSpacing.h16,
 
-                          // Field 1: Applicant Full Name*
-                          _buildFieldLabel('Applicant Full Name*'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _fullNameController,
-                            hint: 'e.g. Ramesh Kumar',
-                          ),
+              // 3. MAIN FORM CONTAINER
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18.0),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22.0),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x06000000),
+                        blurRadius: 10,
+                        offset: Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Field 1: Full Name
+                      _buildFieldLabel('Full Name'),
+                      AppSpacing.h6,
+                      _buildTextInput(
+                        controller: _controller.inquiryFullNameController,
+                        hint: 'Enter your full name',
+                      ),
 
-                          AppSpacing.h14,
+                      AppSpacing.h14,
 
-                          // Field 2: Mobile Number* with +91 prefix
-                          _buildFieldLabel('Mobile Number*'),
-                          AppSpacing.h6,
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14.0,
-                                  vertical: 13.0,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF1F5F9),
-                                  borderRadius: BorderRadius.circular(10.0),
-                                  border: Border.all(
-                                      color: const Color(0xFFE2E8F0)),
-                                ),
-                                child: const Text(
-                                  '+91',
-                                  style: TextStyle(
-                                    color: Color(0xFF1E293B),
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                      // Field 2: Mobile Number (+91)
+                      _buildFieldLabel('Mobile Number'),
+                      AppSpacing.h6,
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14.0,
+                              vertical: 13.0,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(10.0),
+                              border: Border.all(
+                                  color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: const Text(
+                              '+91',
+                              style: TextStyle(
+                                color: Color(0xFF1E293B),
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
                               ),
-                              AppSpacing.w8,
-                              Expanded(
-                                child: _buildTextInput(
-                                  controller: _phoneController,
-                                  hint: '9876543210',
-                                  keyboardType: TextInputType.phone,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-
-                          AppSpacing.h14,
-
-                          // Field 3: Email Address*
-                          _buildFieldLabel('Email Address*'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _emailController,
-                            hint: 'ramesh@example.com',
-                            keyboardType: TextInputType.emailAddress,
-                          ),
-
-                          AppSpacing.h14,
-
-                          // Field 4: Proposed Franchise Pincode / Area*
-                          _buildFieldLabel('Proposed Franchise Pincode / Area*'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _pincodeController,
-                            hint: 'e.g. 400001 or Andheri West',
-                          ),
-
-                          AppSpacing.h14,
-
-                          // Field 5: City & State*
-                          _buildFieldLabel('City & State*'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _cityStateController,
-                            hint: 'e.g. Mumbai, Maharashtra',
-                          ),
-
-                          AppSpacing.h14,
-
-                          // Field 6: Current Business Type*
-                          _buildFieldLabel('Current Business Type*'),
-                          AppSpacing.h6,
-                          _buildDropdown(
-                            value: _selectedBusinessType,
-                            options: _businessTypeOptions,
-                            onChanged: (val) {
-                              if (val != null) {
-                                setState(() {
-                                  _selectedBusinessType = val;
-                                });
-                              }
-                            },
-                          ),
-
-                          AppSpacing.h16,
-
-                          // Field 7: Do you have a Godown/Storage Space?*
-                          _buildFieldLabel(
-                              'Do you have a Godown/Storage Space?*'),
-                          AppSpacing.h8,
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _buildChoiceButton(
-                                  title: 'YES',
-                                  icon: Icons.check_circle_outline_rounded,
-                                  isSelected: _hasGodownSpace,
-                                  onTap: () {
-                                    setState(() {
-                                      _hasGodownSpace = true;
-                                    });
-                                  },
-                                ),
-                              ),
-                              AppSpacing.w12,
-                              Expanded(
-                                child: _buildChoiceButton(
-                                  title: 'NO',
-                                  icon: Icons.cancel_outlined,
-                                  isSelected: !_hasGodownSpace,
-                                  onTap: () {
-                                    setState(() {
-                                      _hasGodownSpace = false;
-                                    });
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          AppSpacing.h16,
-
-                          // Field 8: Estimated Security Deposit Readiness*
-                          _buildFieldLabel(
-                              'Estimated Security Deposit Readiness (₹5,000 - ₹10,000)*'),
-                          AppSpacing.h6,
-                          _buildDropdown(
-                            value: _selectedDepositReadiness,
-                            options: _depositReadinessOptions,
-                            onChanged: (val) {
-                              if (val != null) {
-                                setState(() {
-                                  _selectedDepositReadiness = val;
-                                });
-                              }
-                            },
-                          ),
-
-                          AppSpacing.h20,
-
-                          // Action Button: Proceed to Agreement
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: ElevatedButton(
-                              onPressed: _onProceedToAgreement,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.brandGreenDark,
-                                foregroundColor: Colors.white,
-                                elevation: 2,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12.0),
-                                ),
-                              ),
-                              child: const Text(
-                                'Proceed to Agreement',
-                                style: TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.3,
-                                ),
-                              ),
+                          AppSpacing.w8,
+                          Expanded(
+                            child: _buildTextInput(
+                              controller: _controller.inquiryPhoneController,
+                              hint: 'Enter 10-digit number',
+                              keyboardType: TextInputType.phone,
                             ),
                           ),
                         ],
                       ),
+
+                      AppSpacing.h6,
+
+                      // Checkbox: Notify via WhatsApp
+                      Obx(() => Row(
+                            children: [
+                              SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: Checkbox(
+                                  value: _controller.notifyViaWhatsApp.value,
+                                  activeColor: AppColors.brandGreenDark,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(4.0),
+                                  ),
+                                  onChanged: (val) {
+                                    _controller.notifyViaWhatsApp.value =
+                                        val ?? true;
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              const Icon(
+                                Icons.chat_bubble_outline_rounded,
+                                size: 15,
+                                color: AppColors.brandGreenDark,
+                              ),
+                              const SizedBox(width: 6),
+                              const Text(
+                                'Notify via WhatsApp',
+                                style: TextStyle(
+                                  color: Color(0xFF334155),
+                                  fontSize: 12.0,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          )),
+
+                      AppSpacing.h14,
+
+                      // Field 3: Pincode with Location Icon
+                      _buildFieldLabel('Pincode'),
+                      AppSpacing.h6,
+                      _buildTextInput(
+                        controller: _controller.inquiryPincodeController,
+                        hint: 'e.g. 400001',
+                        keyboardType: TextInputType.number,
+                        prefixIcon: const Icon(
+                          Icons.location_on_outlined,
+                          size: 18,
+                          color: AppColors.brandGreenDark,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'We need this to verify franchise availability.',
+                        style: TextStyle(
+                          color: Color(0xFF64748B),
+                          fontSize: 11.0,
+                        ),
+                      ),
+
+                      AppSpacing.h14,
+
+                      // Field 4: Godown / Storage Space Available
+                      _buildFieldLabel('Godown / Storage Space Available'),
+                      AppSpacing.h6,
+                      Obx(() => _buildDropdown(
+                            value: _controller.selectedGodownSize.value,
+                            options: _controller.godownSizeOptions,
+                            onChanged: (val) {
+                              if (val != null) {
+                                _controller.selectedGodownSize.value = val;
+                              }
+                            },
+                          )),
+                    ],
+                  ),
+                ),
+              ),
+
+              AppSpacing.h16,
+
+              // 4. WAREHOUSE PHOTO BANNER (Matching Figma Screen 3)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                child: Container(
+                  width: double.infinity,
+                  height: 140,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18.0),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x0C000000),
+                        blurRadius: 10,
+                        offset: Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18.0),
+                    child: Stack(
+                      children: [
+                        // Background Warehouse Image
+                        Positioned.fill(
+                          child: Image.asset(
+                            'assets/splash/splash_warehouse.png',
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) =>
+                                Container(
+                              color: const Color(0xFF1E293B),
+                              child: const Center(
+                                child: Icon(
+                                  Icons.warehouse_rounded,
+                                  size: 60,
+                                  color: Colors.white24,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        // Bottom Green Text Overlay Banner
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          bottom: 12,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12.0,
+                              vertical: 8.0,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.brandGreenDark
+                                  .withValues(alpha: 0.92),
+                              borderRadius: BorderRadius.circular(12.0),
+                            ),
+                            child: const Text(
+                              'Join a network delivering premium organic quality to urban neighborhoods',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.0,
+                                fontWeight: FontWeight.w700,
+                                height: 1.3,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-
-                  AppSpacing.h32,
-                ],
+                ),
               ),
-            ),
 
-            // 2. GREEN APP BAR (Layer 2: Positioned on top with Step 3 of 5)
-            const RegistrationHeaderBar(
-              title: 'Territory Check',
-              currentStep: 3,
-              totalSteps: 5,
-            ),
-          ],
+              AppSpacing.h16,
+
+              // 5. IMPORTANT NOTE CARD
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14.0),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F8F5),
+                    borderRadius: BorderRadius.circular(14.0),
+                    border: Border.all(color: const Color(0xFFD1E7DD)),
+                  ),
+                  child: const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        color: AppColors.brandGreenDark,
+                        size: 18,
+                      ),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Important Note',
+                              style: TextStyle(
+                                color: AppColors.brandGreenDark,
+                                fontSize: 12.0,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Ensure the mobile number provided is linked to your WhatsApp. We use it for swift OTP verification and on-layer machine updates.',
+                              style: TextStyle(
+                                color: Color(0xFF1E3A2F),
+                                fontSize: 11.0,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              AppSpacing.h24,
+
+              // 6. ACTION BUTTON: PROCEED TO DIGITAL AGREEMENT ->
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton(
+                    onPressed: _controller.proceedToDigitalAgreement,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.brandGreenDark,
+                      foregroundColor: Colors.white,
+                      elevation: 2,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16.0),
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'Proceed to Digital Agreement',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Icon(Icons.arrow_forward_rounded, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+              AppSpacing.h32,
+            ],
+          ),
         ),
       ),
     );
   }
 
-  // --- Helper Builders ---
+  // --- Helpers ---
 
   Widget _buildFieldLabel(String label) {
     return Text(
       label,
       style: const TextStyle(
-        color: AppColors.brandGreenDark,
+        color: Color(0xFF334155),
         fontSize: 12.0,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.2,
@@ -396,6 +463,7 @@ class _ScrapVendorInquiryScreenState extends State<ScrapVendorInquiryScreen> {
     required TextEditingController controller,
     required String hint,
     TextInputType keyboardType = TextInputType.text,
+    Widget? prefixIcon,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -413,6 +481,7 @@ class _ScrapVendorInquiryScreenState extends State<ScrapVendorInquiryScreen> {
         ),
         decoration: InputDecoration(
           hintText: hint,
+          prefixIcon: prefixIcon,
           hintStyle: const TextStyle(
             color: Color(0xFF94A3B8),
             fontSize: 13.0,
@@ -439,7 +508,7 @@ class _ScrapVendorInquiryScreenState extends State<ScrapVendorInquiryScreen> {
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
-          value: value,
+          value: options.contains(value) ? value : options.first,
           isExpanded: true,
           icon: const Icon(
             Icons.keyboard_arrow_down_rounded,
@@ -459,53 +528,6 @@ class _ScrapVendorInquiryScreenState extends State<ScrapVendorInquiryScreen> {
             );
           }).toList(),
           onChanged: onChanged,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildChoiceButton({
-    required String title,
-    required IconData icon,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10.0),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFE8F5E9) : const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(10.0),
-          border: Border.all(
-            color: isSelected
-                ? AppColors.brandGreenDark
-                : const Color(0xFFE2E8F0),
-            width: isSelected ? 1.4 : 1.0,
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: isSelected
-                  ? AppColors.brandGreenDark
-                  : const Color(0xFF64748B),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              title,
-              style: TextStyle(
-                color: isSelected
-                    ? AppColors.brandGreenDark
-                    : const Color(0xFF64748B),
-                fontSize: 12.5,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-              ),
-            ),
-          ],
         ),
       ),
     );

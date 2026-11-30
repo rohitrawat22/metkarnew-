@@ -1,10 +1,12 @@
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../routes/app_routes.dart';
 import '../../common/widgets/registration_header_bar.dart';
+import '../controllers/scrap_vendor_controller.dart';
 
 /// Screen for MetKart Franchise Security Deposit Payment (Image 3).
 class ScrapVendorDepositScreen extends StatefulWidget {
@@ -16,22 +18,12 @@ class ScrapVendorDepositScreen extends StatefulWidget {
 }
 
 class _ScrapVendorDepositScreenState extends State<ScrapVendorDepositScreen> {
-  String _selectedPaymentMethod = 'UPI';
+  late final ScrapVendorController _controller;
 
-  void _onPayDeposit() {
-    Get.snackbar(
-      'Payment Simulated',
-      '₹10,000 Security Deposit payment received successfully.',
-      snackPosition: SnackPosition.BOTTOM,
-      backgroundColor: AppColors.brandGreenDark,
-      colorText: Colors.white,
-      duration: const Duration(seconds: 2),
-    );
-
-    // Proceed to Partner Under Verification Screen (Image 4)
-    Future.delayed(const Duration(milliseconds: 600), () {
-      Get.toNamed(AppRoutes.scrapVendorPartner);
-    });
+  @override
+  void initState() {
+    super.initState();
+    _controller = ScrapVendorController.ensure();
   }
 
   @override
@@ -86,14 +78,14 @@ class _ScrapVendorDepositScreenState extends State<ScrapVendorDepositScreen> {
                             ),
                           ),
                           AppSpacing.h4,
-                          const Text(
-                            'Request ID: #MK-1024',
-                            style: TextStyle(
-                              color: Color(0xFF64748B),
-                              fontSize: 12.0,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
+                          Obx(() => Text(
+                                'Request ID: #${_controller.inquiryRequestId.value}',
+                                style: const TextStyle(
+                                  color: Color(0xFF64748B),
+                                  fontSize: 12.0,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              )),
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 14.0),
                             child: Divider(
@@ -149,30 +141,30 @@ class _ScrapVendorDepositScreenState extends State<ScrapVendorDepositScreen> {
                   // Radio Card 1: UPI
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildPaymentOptionCard(
-                      title: 'UPI',
-                      subtitle: 'Google Pay, PhonePe, Paytm, BHIM',
-                      icon: Icons.qr_code_rounded,
-                      value: 'UPI',
-                      trailing: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8.0,
-                          vertical: 3.0,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(6.0),
-                        ),
-                        child: const Text(
-                          'GPay • PhonePe',
-                          style: TextStyle(
-                            color: Color(0xFF475569),
-                            fontSize: 10.0,
-                            fontWeight: FontWeight.w700,
+                    child: Obx(() => _buildPaymentOptionCard(
+                          title: 'UPI',
+                          subtitle: 'Google Pay, PhonePe, Paytm, BHIM',
+                          icon: Icons.qr_code_rounded,
+                          value: 'UPI',
+                          trailing: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8.0,
+                              vertical: 3.0,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(6.0),
+                            ),
+                            child: const Text(
+                              'GPay • PhonePe',
+                              style: TextStyle(
+                                color: Color(0xFF475569),
+                                fontSize: 10.0,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
+                        )),
                   ),
 
                   AppSpacing.h10,
@@ -180,12 +172,12 @@ class _ScrapVendorDepositScreenState extends State<ScrapVendorDepositScreen> {
                   // Radio Card 2: Net Banking
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildPaymentOptionCard(
-                      title: 'Net Banking',
-                      subtitle: 'All Major Indian Banks Supported',
-                      icon: Icons.account_balance_rounded,
-                      value: 'NetBanking',
-                    ),
+                    child: Obx(() => _buildPaymentOptionCard(
+                          title: 'Net Banking',
+                          subtitle: 'All Major Indian Banks Supported',
+                          icon: Icons.account_balance_rounded,
+                          value: 'NetBanking',
+                        )),
                   ),
 
                   AppSpacing.h10,
@@ -193,12 +185,12 @@ class _ScrapVendorDepositScreenState extends State<ScrapVendorDepositScreen> {
                   // Radio Card 3: Credit / Debit Card
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildPaymentOptionCard(
-                      title: 'Credit / Debit Card',
-                      subtitle: 'Visa, MasterCard, RuPay, Maestro',
-                      icon: Icons.credit_card_rounded,
-                      value: 'Card',
-                    ),
+                    child: Obx(() => _buildPaymentOptionCard(
+                          title: 'Credit / Debit Card',
+                          subtitle: 'Visa, MasterCard, RuPay, Maestro',
+                          icon: Icons.credit_card_rounded,
+                          value: 'Card',
+                        )),
                   ),
 
                   AppSpacing.h20,
@@ -245,32 +237,48 @@ class _ScrapVendorDepositScreenState extends State<ScrapVendorDepositScreen> {
                     child: SizedBox(
                       width: double.infinity,
                       height: 52,
-                      child: ElevatedButton(
-                        onPressed: _onPayDeposit,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.brandGreenDark,
-                          foregroundColor: Colors.white,
-                          elevation: 2,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16.0),
-                          ),
-                        ),
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              'PAY ₹10,000 & ACTIVATE FRANCHISE',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.3,
-                              ),
+                      child: Obx(() {
+                        final isProcessing =
+                            _controller.isPaymentProcessing.value;
+
+                        return ElevatedButton(
+                          onPressed: isProcessing
+                              ? null
+                              : _controller.payDepositAndProceed,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.brandGreenDark,
+                            foregroundColor: Colors.white,
+                            elevation: 2,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16.0),
                             ),
-                            SizedBox(width: 8),
-                            Icon(Icons.arrow_forward_rounded, size: 18),
-                          ],
-                        ),
-                      ),
+                          ),
+                          child: isProcessing
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      'PAY ₹10,000 & ACTIVATE FRANCHISE',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.3,
+                                      ),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Icon(Icons.arrow_forward_rounded, size: 18),
+                                  ],
+                                ),
+                        );
+                      }),
                     ),
                   ),
 
@@ -305,14 +313,10 @@ class _ScrapVendorDepositScreenState extends State<ScrapVendorDepositScreen> {
     required String value,
     Widget? trailing,
   }) {
-    final isSelected = _selectedPaymentMethod == value;
+    final isSelected = _controller.selectedPaymentMethod.value == value;
 
     return GestureDetector(
-      onTap: () {
-        setState(() {
-          _selectedPaymentMethod = value;
-        });
-      },
+      onTap: () => _controller.setPaymentMethod(value),
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),

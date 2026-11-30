@@ -136,7 +136,7 @@ class ShopkeeperBankingController extends GetxController {
     r'^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$',
   );
 
-  final DioCttlient _dioClient = DioCttlient();
+  final DioClient _dioClient = DioClient();
 
   // ---- Bank account ----
   final TextEditingController bankAccountController = TextEditingController();
@@ -374,17 +374,18 @@ class ShopkeeperBankingController extends GetxController {
 
     final form = FormData();
 
-    // Adds a text field only when it has a value.
+    // Text field: sirf tab add hoga jab value ho
     void field(String key, dynamic value) {
       if (value == null) return;
-      final s = value.toString();
+      final s = value.toString().trim();
       if (s.isEmpty) return;
       form.fields.add(MapEntry(key, s));
     }
 
-    // Adds a file field only when a file was picked.
+    // File field: sirf tab add hoga jab file exist kare
     Future<void> file(String key, String? path) async {
       if (path == null || path.isEmpty) return;
+      if (!await File(path).exists()) return;
       form.files.add(
         MapEntry(
           key,
@@ -393,59 +394,92 @@ class ShopkeeperBankingController extends GetxController {
       );
     }
 
-    // ---- Text fields ----
-    // GST / trade license toggles from the Documents step
     final gstOn = docs?.gstRegistered ?? false;
     final tradeOn = docs?.tradeLicensePresent ?? false;
 
-    // ---- Text fields ----
-    field('vendorId', "6b013d97755db4285171c514"); // TODO: real vendorId
-    field('businessTypeId', args['businessTypeId']);
-    field('shopTypeId', args['shopTypeId']);
-    field('categoryId', profile?.productCategoryId);
-    field('shopkeeperName', profile?.shopName);
-    field('ownerFullName', profile?.ownerName);
-    field('email', profile?.email);
+    // ===== STATIC TEST DATA (baad mein real values se replace karna) =====
+    const staticEmail = 'vendor.test@gmail.com'; // profile?.email
+    const staticPan = 'ABCDE1234F'; // docs?.panNumber
+    const staticTradeLicenseNo = 'TL-12345'; // docs?.tradeLicenseNumber
+    // =====================================================================
+
+    // ---------- 1. COMMON FIELDS ----------
+    // vendorId: bhejna nahi hai, backend token se auto-fill karta hai
+    field('businessTypeId', args['businessTypeId']); // REQUIRED
+    field('shopTypeId', args['shopTypeId']); // REQUIRED
+    field('categoryId', profile?.productCategoryId); // REQUIRED
+    field('productCategoryId', profile?.productCategoryId); // optional
+    // field('productCategory', profile?.productCategoryName); // optional (display name)
+
+    field('ownerFullName', profile?.ownerName); // REQUIRED
+    field('email', staticEmail); // REQUIRED (static)
     field(
       'mobileNumber',
-      profile?.mobile == null ? null : '+91${profile!.mobile}',
-    );
-    field('area', profile?.area);
-    field('city', profile?.city);
+      profile?.mobile == null ? null : '+91 ${profile!.mobile}',
+    ); // REQUIRED
+    field('whatsappUpdates', 'true'); // optional
+    field('primaryContactSameAsOwner', 'true'); // optional
 
-    // PAN
-    field('panNumber', docs?.panNumber);
-    field('panFullName', docs?.panName);
+    // ---------- 2. LOCATION ----------
+    field('area', profile?.area); // REQUIRED
+    field('city', profile?.city); // REQUIRED
+    // Agar aapke profile model mein ye fields hain toh uncomment karo:
+    // field('shopNo', profile?.shopNo);
+    // field('floor', profile?.floor);
+    // field('state', profile?.state);
+    // field('pincode', profile?.pincode);
+    // field('nearbyLandmark', profile?.landmark);
+    // field('latitude', profile?.latitude);
+    // field('longitude', profile?.longitude);
 
-    // GST: extra fields go only when the GST toggle is ON
-    field('gstRegistered', gstOn);
+    // ---------- 3. SHOPKEEPER SPECIFIC ----------
+    field('shopkeeperName', profile?.shopName); // REQUIRED
+
+    // ---------- 4. PAN ----------
+    field('panNumber', staticPan); // REQUIRED (static)
+    field('panFullName', docs?.panName); // REQUIRED
+
+    // ---------- 5. GST ----------
+    field('gstRegistered', gstOn); // REQUIRED -> "true" / "false"
     if (gstOn) {
+      // teeno required hain jab gstRegistered=true
       field('gstNumber', docs?.gstNumber);
       field('gstFullName', docs?.gstLegalName);
       field('registeredBusinessAddress', docs?.gstAddress);
     }
 
-    // Trade license: goes only when the toggle is ON
-    if (tradeOn) {
-      field('tradeLicenseNumber', docs?.tradeLicenseNumber);
+    // ---------- 6. TRADE LICENSE ----------
+    // gstRegistered=false ho toh number (ya file) required hai
+    if (!gstOn || tradeOn) {
+      field('tradeLicenseNumber', staticTradeLicenseNo); // static
     }
 
-    // Bank
-    field('bankAccountNumber', banking.accountNumber);
-    field('bankAccountNumberConfirm', banking.accountNumber);
-    field('ifscCode', banking.ifscCode);
-    field('accountType', banking.accountTypeApi);
+    // ---------- 7. BANK ----------
+    field('bankAccountNumber', banking.accountNumber); // REQUIRED
+    field('bankAccountNumberConfirm', banking.accountNumber); // REQUIRED
+    field('ifscCode', banking.ifscCode); // REQUIRED
+    field('accountType', banking.accountType); // "Savings A/C" / "Current A/C"
 
-    // ---- File fields ----
-    await file('panCard', docs?.panFilePath);
-    await file('aadhaarCard', docs?.aadhaarFilePath);
-    await file('storefrontPhotos', delivery?.storefrontImagePath);
+    // ---------- 8. TERMS ----------
+    field('termsAccepted', 'true'); // optional
+
+    // NOTE: upiId, bankName, branchName backend whitelist mein nahi hain.
+    // Inhe bhejoge toh "Unsupported shopkeeper fields" error aayega.
+
+    // ---------- FILES ----------
+    await file('panCard', docs?.panFilePath); // REQUIRED
+    await file('aadhaarCard', docs?.aadhaarFilePath); // REQUIRED
+    await file('storefrontPhotos', delivery?.storefrontImagePath); // REQUIRED
     if (gstOn) {
-      await file('gstCertificate', docs?.gstFilePath);
+      await file('gstCertificate', docs?.gstFilePath); // REQUIRED if GST on
     }
     if (tradeOn) {
-      await file('tradeLicense', docs?.tradeLicenseFilePath);
+      await file('tradeLicense', docs?.tradeLicenseFilePath); // optional
     }
+    await file(
+      'cancelledCheque',
+      banking.chequeFilePath,
+    ); // optional bank proof
 
     return form;
   }

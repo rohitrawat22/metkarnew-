@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use, unnecessary_underscores
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -6,6 +8,7 @@ import '../../../../core/constants/app_spacing.dart';
 import '../../../../routes/app_routes.dart';
 import '../../common/widgets/registration_header_bar.dart';
 import '../../common/widgets/registration_progress_bar.dart';
+import '../controllers/restaurant_controller.dart';
 
 /// Step 3 of 5 in Restaurant Onboarding:
 /// Service Menu, Outlet Photos, Regional Cuisines & Operational Details.
@@ -21,8 +24,21 @@ class _RestaurantServiceMenuScreenState
     extends State<RestaurantServiceMenuScreen> {
   final ScrollController _scrollController = ScrollController();
 
-  // Menu & Profile photo upload states
-  bool _hasSpreadsheet = false;
+  Future<void> _handlePickMenuImage() async {
+    final c = RestaurantController.ensure();
+    final source = await c.showImageSourceSheet(context);
+    if (source != null) {
+      await c.pickMenuWithSource(source);
+    }
+  }
+
+  Future<void> _handlePickStorefrontImage() async {
+    final c = RestaurantController.ensure();
+    final source = await c.showImageSourceSheet(context);
+    if (source != null) {
+      await c.pickStorefrontWithSource(source);
+    }
+  }
 
   // Cuisines section expansion & selections
   bool _isCuisinesExpanded = true;
@@ -179,6 +195,13 @@ class _RestaurantServiceMenuScreenState
       return;
     }
 
+    final c = RestaurantController.ensure();
+    c.selectedCuisines.assignAll(_selectedCuisines);
+    c.openTime.value = _openTime;
+    c.closeTime.value = _closeTime;
+    c.selectedDays.assignAll(_selectedDays);
+    c.selectedDeviceIndex.value = _selectedDeviceIndex;
+
     Get.toNamed(AppRoutes.restaurantDocuments);
   }
 
@@ -244,43 +267,61 @@ class _RestaurantServiceMenuScreenState
                           subtitle: 'JPEG, PNG, JPG with size less than 5 MB',
                         ),
                         AppSpacing.h10,
-                        _buildDashedUploadBox(
-                          leading: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              width: 62,
-                              height: 62,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFF7ED),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: const Color(0xFFE8DCBE),
-                                  width: 1.2,
-                                ),
-                              ),
-                              child: Image.asset(
-                                'assets/product_page/Organic Quinoa.png',
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) =>
-                                    const Center(
-                                  child: Icon(
-                                    Icons.restaurant_rounded,
-                                    color: AppColors.authTitleGold,
-                                    size: 30,
+                        Obx(() {
+                          final c = RestaurantController.ensure();
+                          final path = c.menuCardPath.value;
+                          final hasFile = path != null && path.isNotEmpty;
+
+                          return _buildDashedUploadBox(
+                            leading: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Container(
+                                width: 62,
+                                height: 62,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF7ED),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: const Color(0xFFE8DCBE),
+                                    width: 1.2,
                                   ),
                                 ),
+                                child: hasFile
+                                    ? Image.file(
+                                        File(path),
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) =>
+                                            const Center(
+                                          child: Icon(
+                                            Icons.restaurant_rounded,
+                                            color: AppColors.authTitleGold,
+                                            size: 30,
+                                          ),
+                                        ),
+                                      )
+                                    : Image.asset(
+                                        'assets/product_page/Organic Quinoa.png',
+                                        fit: BoxFit.cover,
+                                        errorBuilder:
+                                            (context, error, stackTrace) =>
+                                                const Center(
+                                          child: Icon(
+                                            Icons.restaurant_rounded,
+                                            color: AppColors.authTitleGold,
+                                            size: 30,
+                                          ),
+                                        ),
+                                      ),
                               ),
                             ),
-                          ),
-                          buttonText: 'Change Image',
-                          onButtonTap: () {
-                            Get.snackbar(
-                              'Upload Menu',
-                              'Select new image to update menu photo.',
-                              snackPosition: SnackPosition.BOTTOM,
-                            );
-                          },
-                        ),
+                            fileName: hasFile ? c.menuCardFileName.value : null,
+                            buttonText: hasFile ? 'Change Image' : 'Upload Menu',
+                            onButtonTap: _handlePickMenuImage,
+                            onClear: hasFile
+                                ? () => c.menuCardPath.value = null
+                                : null,
+                          );
+                        }),
                         AppSpacing.h12,
                         _buildGuidelineBox(
                           prefix: 'Basic guidelines to upload: ',
@@ -288,80 +329,82 @@ class _RestaurantServiceMenuScreenState
                               'Ensure menu photos are clear and well-lit with all dish names and prices clearly readable.',
                         ),
                         AppSpacing.h16,
-                        Row(
-                          children: [
-                            const Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'UPLOAD SPREADSHEET (CSV OR EXCEL)',
-                                    style: TextStyle(
-                                      color: Color(0xFF0F5132),
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.3,
+                        Obx(() {
+                          final c = RestaurantController.ensure();
+                          final hasSpreadsheet =
+                              c.menuSpreadsheetPath.value != null;
+                          final fileName = c.menuSpreadsheetFileName.value;
+
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'UPLOAD SPREADSHEET (CSV OR EXCEL)',
+                                      style: TextStyle(
+                                        color: Color(0xFF0F5132),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.3,
+                                      ),
                                     ),
-                                  ),
-                                  SizedBox(height: 2),
-                                  Text(
-                                    'Bulk menu item upload via spreadsheet',
-                                    style: TextStyle(
-                                      color: AppColors.authTitleGold,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      hasSpreadsheet
+                                          ? fileName
+                                          : 'Bulk menu item upload via spreadsheet',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: hasSpreadsheet
+                                            ? AppColors.brandGreenDark
+                                            : AppColors.authTitleGold,
+                                        fontSize: 11,
+                                        fontWeight: hasSpreadsheet
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                      ),
                                     ),
+                                  ],
+                                ),
+                              ),
+                              AppSpacing.w10,
+                              OutlinedButton.icon(
+                                onPressed: () => c.pickSpreadsheet(),
+                                icon: Icon(
+                                  hasSpreadsheet
+                                      ? Icons.check_circle_rounded
+                                      : Icons.table_chart_outlined,
+                                  size: 16,
+                                  color: AppColors.brandGreenDark,
+                                ),
+                                label: Text(
+                                  hasSpreadsheet ? 'Change File' : 'Upload File',
+                                  style: const TextStyle(
+                                    color: AppColors.brandGreenDark,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
                                   ),
-                                ],
-                              ),
-                            ),
-                            AppSpacing.w10,
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                setState(() {
-                                  _hasSpreadsheet = !_hasSpreadsheet;
-                                });
-                                Get.snackbar(
-                                  _hasSpreadsheet
-                                      ? 'File Uploaded'
-                                      : 'File Removed',
-                                  _hasSpreadsheet
-                                      ? 'menu_items.xlsx uploaded successfully.'
-                                      : 'Spreadsheet removed.',
-                                  snackPosition: SnackPosition.BOTTOM,
-                                );
-                              },
-                              icon: Icon(
-                                _hasSpreadsheet
-                                    ? Icons.check_circle_rounded
-                                    : Icons.table_chart_outlined,
-                                size: 16,
-                                color: AppColors.brandGreenDark,
-                              ),
-                              label: Text(
-                                _hasSpreadsheet ? 'Uploaded' : 'Upload File',
-                                style: const TextStyle(
-                                  color: AppColors.brandGreenDark,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(
+                                    color: AppColors.brandGreenDark,
+                                    width: 1.2,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8.0),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
                                 ),
                               ),
-                              style: OutlinedButton.styleFrom(
-                                side: const BorderSide(
-                                  color: AppColors.brandGreenDark,
-                                  width: 1.2,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8.0),
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          );
+                        }),
                       ],
                     ),
                   ),
@@ -380,38 +423,58 @@ class _RestaurantServiceMenuScreenState
                           subtitle: 'JPEG, PNG, JPG with size up to 5 MB',
                         ),
                         AppSpacing.h10,
-                        _buildDashedUploadBox(
-                          leading: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              width: 62,
-                              height: 62,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF1E293B),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: const Color(0xFFE8DCBE),
-                                  width: 1.2,
+                        Obx(() {
+                          final c = RestaurantController.ensure();
+                          final path = c.storefrontPhotosPath.value;
+                          final hasFile = path != null && path.isNotEmpty;
+
+                          return _buildDashedUploadBox(
+                            leading: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Container(
+                                width: 62,
+                                height: 62,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF1E293B),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: const Color(0xFFE8DCBE),
+                                    width: 1.2,
+                                  ),
                                 ),
-                              ),
-                              child: const Center(
-                                child: Icon(
-                                  Icons.storefront_rounded,
-                                  color: Color(0xFFFDE68A),
-                                  size: 30,
-                                ),
+                                child: hasFile
+                                    ? Image.file(
+                                        File(path),
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) =>
+                                            const Center(
+                                          child: Icon(
+                                            Icons.storefront_rounded,
+                                            color: Color(0xFFFDE68A),
+                                            size: 30,
+                                          ),
+                                        ),
+                                      )
+                                    : const Center(
+                                        child: Icon(
+                                          Icons.storefront_rounded,
+                                          color: Color(0xFFFDE68A),
+                                          size: 30,
+                                        ),
+                                      ),
                               ),
                             ),
-                          ),
-                          buttonText: 'Change Photo',
-                          onButtonTap: () {
-                            Get.snackbar(
-                              'Profile Image',
-                              'Select high resolution image of your restaurant facade or entrance.',
-                              snackPosition: SnackPosition.BOTTOM,
-                            );
-                          },
-                        ),
+                            fileName: hasFile
+                                ? c.storefrontPhotosFileName.value
+                                : null,
+                            buttonText:
+                                hasFile ? 'Change Photo' : 'Upload Photo',
+                            onButtonTap: _handlePickStorefrontImage,
+                            onClear: hasFile
+                                ? () => c.storefrontPhotosPath.value = null
+                                : null,
+                          );
+                        }),
                         AppSpacing.h12,
                         _buildGuidelineBox(
                           prefix: 'Example - Upload restaurant profile image: ',
@@ -591,6 +654,8 @@ class _RestaurantServiceMenuScreenState
     required Widget leading,
     required String buttonText,
     required VoidCallback onButtonTap,
+    String? fileName,
+    VoidCallback? onClear,
   }) {
     return CustomPaint(
       painter: _DashedBorderPainter(
@@ -640,29 +705,73 @@ class _RestaurantServiceMenuScreenState
                       ),
                     ),
                   ),
+                  if (fileName != null && fileName.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      fileName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF1E293B),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 4),
-                  GestureDetector(
-                    onTap: onButtonTap,
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.refresh_rounded,
-                          size: 13,
-                          color: AppColors.authTitleGold,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: onButtonTap,
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.refresh_rounded,
+                              size: 13,
+                              color: AppColors.authTitleGold,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'RE-UPLOAD',
+                              style: TextStyle(
+                                color: AppColors.authTitleGold,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ],
                         ),
-                        SizedBox(width: 4),
-                        Text(
-                          'RE-UPLOAD OPTION',
-                          style: TextStyle(
-                            color: AppColors.authTitleGold,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.3,
+                      ),
+                      if (onClear != null) ...[
+                        const SizedBox(width: 12),
+                        GestureDetector(
+                          onTap: onClear,
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.close_rounded,
+                                size: 13,
+                                color: Color(0xFFEF4444),
+                              ),
+                              SizedBox(width: 2),
+                              Text(
+                                'REMOVE',
+                                style: TextStyle(
+                                  color: Color(0xFFEF4444),
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
-                    ),
+                    ],
                   ),
                 ],
               ),

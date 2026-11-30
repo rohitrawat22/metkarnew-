@@ -1,3 +1,4 @@
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -6,6 +7,7 @@ import '../../../../core/constants/app_spacing.dart';
 import '../../../../routes/app_routes.dart';
 import '../../common/widgets/registration_header_bar.dart';
 import '../../common/widgets/registration_progress_bar.dart';
+import '../controllers/restaurant_controller.dart';
 
 /// Step 4 of 5 in Restaurant Onboarding:
 /// Document Details (FSSAI License [Mandatory], PAN Card Details, and GST Details).
@@ -27,26 +29,69 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
       TextEditingController(text: 'The Gourmet Kitchen');
   final TextEditingController _fssaiExpiryController =
       TextEditingController(text: '31-12-2028');
-  bool _hasUploadedFssai = true;
 
   // PAN Controllers
   final TextEditingController _panNumberController =
       TextEditingController(text: 'ABCDE1234F');
   final TextEditingController _panNameController =
-      TextEditingController(text: 'John Doe');
+      TextEditingController(text: 'Chef Sanjeev');
   final TextEditingController _panDateController =
       TextEditingController(text: '15-05-1990');
-  bool _hasUploadedPan = true;
+
+  // Aadhaar Controllers (Mandatory for MetKart Restaurant Onboarding)
+  final TextEditingController _aadhaarNumberController =
+      TextEditingController(text: '123456789012');
+  final TextEditingController _aadhaarFullNameController =
+      TextEditingController(text: 'Chef Sanjeev');
 
   // GST Controllers
   bool _isGstRegistered = true;
   final TextEditingController _gstNumberController =
       TextEditingController(text: '22AAAAA0000A1Z5');
   final TextEditingController _gstNameController =
-      TextEditingController(text: 'John Doe Trading');
+      TextEditingController(text: 'Gourmet Foods Pvt Ltd');
   final TextEditingController _gstAddressController =
-      TextEditingController(text: 'Same as PAN address');
-  bool _hasUploadedGst = true;
+      TextEditingController(text: 'Connaught Place, New Delhi');
+
+  @override
+  void initState() {
+    super.initState();
+    final c = RestaurantController.ensure();
+    if (c.fssaiNumberController.text.isNotEmpty) {
+      _fssaiNumberController.text = c.fssaiNumberController.text;
+    }
+    if (c.fssaiBusinessNameController.text.isNotEmpty) {
+      _fssaiBusinessNameController.text = c.fssaiBusinessNameController.text;
+    }
+    if (c.fssaiExpiryController.text.isNotEmpty) {
+      _fssaiExpiryController.text = c.fssaiExpiryController.text;
+    }
+    if (c.panNumberController.text.isNotEmpty) {
+      _panNumberController.text = c.panNumberController.text;
+    }
+    if (c.panNameController.text.isNotEmpty) {
+      _panNameController.text = c.panNameController.text;
+    }
+    if (c.panDateController.text.isNotEmpty) {
+      _panDateController.text = c.panDateController.text;
+    }
+    if (c.aadhaarNumberController.text.isNotEmpty) {
+      _aadhaarNumberController.text = c.aadhaarNumberController.text;
+    }
+    if (c.aadhaarFullNameController.text.isNotEmpty) {
+      _aadhaarFullNameController.text = c.aadhaarFullNameController.text;
+    }
+    _isGstRegistered = c.gstRegistered.value;
+    if (c.gstNumberController.text.isNotEmpty) {
+      _gstNumberController.text = c.gstNumberController.text;
+    }
+    if (c.gstNameController.text.isNotEmpty) {
+      _gstNameController.text = c.gstNameController.text;
+    }
+    if (c.gstAddressController.text.isNotEmpty) {
+      _gstAddressController.text = c.gstAddressController.text;
+    }
+  }
 
   @override
   void dispose() {
@@ -57,6 +102,8 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
     _panNumberController.dispose();
     _panNameController.dispose();
     _panDateController.dispose();
+    _aadhaarNumberController.dispose();
+    _aadhaarFullNameController.dispose();
     _gstNumberController.dispose();
     _gstNameController.dispose();
     _gstAddressController.dispose();
@@ -103,6 +150,8 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
     final fssaiName = _fssaiBusinessNameController.text.trim();
     final pan = _panNumberController.text.trim();
     final panName = _panNameController.text.trim();
+    final aadhaar = _aadhaarNumberController.text.trim();
+    final aadhaarName = _aadhaarFullNameController.text.trim();
 
     if (fssai.isEmpty || fssai.length != 14) {
       Get.snackbar(
@@ -120,18 +169,6 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
       Get.snackbar(
         'Required Field',
         'Please enter the restaurant or business name as per FSSAI.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.white,
-        colorText: Colors.black87,
-        margin: const EdgeInsets.all(16),
-      );
-      return;
-    }
-
-    if (!_hasUploadedFssai) {
-      Get.snackbar(
-        'Upload Required',
-        'Please upload your FSSAI Certificate or License.',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: Colors.white,
         colorText: Colors.black87,
@@ -164,10 +201,22 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
       return;
     }
 
-    if (!_hasUploadedPan) {
+    if (aadhaar.isEmpty || aadhaar.length != 12) {
       Get.snackbar(
-        'Upload Required',
-        'Please upload your PAN card document.',
+        'Aadhaar Required',
+        'Please enter a valid 12-digit Aadhaar number.',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: Colors.white,
+        colorText: Colors.black87,
+        margin: const EdgeInsets.all(16),
+      );
+      return;
+    }
+
+    if (aadhaarName.isEmpty) {
+      Get.snackbar(
+        'Required Field',
+        'Please enter full name as per Aadhaar.',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: Colors.white,
         colorText: Colors.black87,
@@ -190,6 +239,23 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
         return;
       }
     }
+
+    final c = RestaurantController.ensure();
+    c.fssaiNumberController.text = _fssaiNumberController.text.trim();
+    c.fssaiBusinessNameController.text =
+        _fssaiBusinessNameController.text.trim();
+    c.fssaiExpiryController.text = _fssaiExpiryController.text.trim();
+    c.panNumberController.text =
+        _panNumberController.text.trim().toUpperCase();
+    c.panNameController.text = _panNameController.text.trim();
+    c.panDateController.text = _panDateController.text.trim();
+    c.aadhaarNumberController.text = _aadhaarNumberController.text.trim();
+    c.aadhaarFullNameController.text = _aadhaarFullNameController.text.trim();
+    c.gstRegistered.value = _isGstRegistered;
+    c.gstNumberController.text =
+        _gstNumberController.text.trim().toUpperCase();
+    c.gstNameController.text = _gstNameController.text.trim();
+    c.gstAddressController.text = _gstAddressController.text.trim();
 
     Get.toNamed(AppRoutes.restaurantBanking);
   }
@@ -289,27 +355,27 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
                         _buildFieldLabel(
                             'Upload Your FSSAI Certificate / License*'),
                         AppSpacing.h6,
-                        if (_hasUploadedFssai)
-                          _buildUploadedFileCard(
-                            isPdf: true,
-                            fileName: 'fssai_license.pdf',
-                            fileSizeInfo: '1.4 MB • Uploaded',
-                            onReupload: () {
-                              setState(() {
-                                _hasUploadedFssai = true;
-                              });
-                            },
-                          )
-                        else
-                          _buildUploadBox(
+                        Obx(() {
+                          final c = RestaurantController.ensure();
+                          final path = c.fssaiCertificatePath.value;
+                          final hasFile = path != null && path.isNotEmpty;
+                          final fileName = c.fssaiCertificateFileName.value;
+
+                          if (hasFile) {
+                            return _buildUploadedFileCard(
+                              isPdf: fileName.toLowerCase().endsWith('.pdf'),
+                              fileName: fileName,
+                              fileSizeInfo:
+                                  'Certificate selected • Ready to submit',
+                              onReupload: () => c.pickFssaiCertificate(),
+                            );
+                          }
+                          return _buildUploadBox(
                             title: 'Tap to upload FSSAI Certificate',
                             subtitle: 'PDF/JPEG/PNG < 5MB',
-                            onTap: () {
-                              setState(() {
-                                _hasUploadedFssai = true;
-                              });
-                            },
-                          ),
+                            onTap: () => c.pickFssaiCertificate(),
+                          );
+                        }),
                         AppSpacing.h6,
                         const Text(
                           'PDF/JPEG/PNG < 5MB',
@@ -330,10 +396,10 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
                     child: _buildSectionCard(
                       icon: Icons.credit_card_rounded,
-                      title: 'PAN DETAILS',
+                      title: 'PAN DETAILS*',
                       subtitle:
                           'Enter the PAN details of the person or company who legally owns the restaurant.',
-                      isMandatory: false,
+                      isMandatory: true,
                       children: [
                         _buildFieldLabel('PAN Number*'),
                         AppSpacing.h6,
@@ -348,7 +414,7 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
                         AppSpacing.h6,
                         _buildTextInput(
                           controller: _panNameController,
-                          hint: 'John Doe',
+                          hint: 'Chef Sanjeev',
                         ),
                         AppSpacing.h14,
                         _buildFieldLabel('Confirm Date of PAN*'),
@@ -368,30 +434,30 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
                         AppSpacing.h14,
                         _buildFieldLabel('Upload Your PAN Card*'),
                         AppSpacing.h6,
-                        if (_hasUploadedPan)
-                          _buildUploadedFileCard(
-                            isPdf: false,
-                            fileName: 'pan_front.jpg',
-                            fileSizeInfo: '1.2 MB • Uploaded',
-                            onReupload: () {
-                              setState(() {
-                                _hasUploadedPan = true;
-                              });
-                            },
-                          )
-                        else
-                          _buildUploadBox(
+                        Obx(() {
+                          final c = RestaurantController.ensure();
+                          final path = c.panCardPath.value;
+                          final hasFile = path != null && path.isNotEmpty;
+                          final fileName = c.panCardFileName.value;
+
+                          if (hasFile) {
+                            return _buildUploadedFileCard(
+                              isPdf: fileName.toLowerCase().endsWith('.pdf'),
+                              fileName: fileName,
+                              fileSizeInfo:
+                                  'PAN document selected • Ready to submit',
+                              onReupload: () => c.pickPanCard(),
+                            );
+                          }
+                          return _buildUploadBox(
                             title: 'Tap to upload PAN Card',
-                            subtitle: 'JPEG/PNG < 5MB',
-                            onTap: () {
-                              setState(() {
-                                _hasUploadedPan = true;
-                              });
-                            },
-                          ),
+                            subtitle: 'JPEG/PNG/PDF < 5MB',
+                            onTap: () => c.pickPanCard(),
+                          );
+                        }),
                         AppSpacing.h6,
                         const Text(
-                          'JPEG/PNG < 5MB',
+                          'JPEG/PNG/PDF < 5MB',
                           style: TextStyle(
                             color: Color(0xFF94A3B8),
                             fontSize: 10.5,
@@ -404,7 +470,71 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
 
                   AppSpacing.h16,
 
-                  // 3. GST DETAILS
+                  // 3. AADHAAR DETAILS (MANDATORY AS PER BACKEND)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                    child: _buildSectionCard(
+                      icon: Icons.badge_outlined,
+                      title: 'AADHAAR VERIFICATION DETAILS*',
+                      subtitle:
+                          'Enter 12-digit Aadhaar number and upload Aadhaar card document for verification.',
+                      isMandatory: true,
+                      children: [
+                        _buildFieldLabel('Aadhaar Number (12 Digits)*'),
+                        AppSpacing.h6,
+                        _buildTextInput(
+                          controller: _aadhaarNumberController,
+                          hint: '123456789012',
+                          keyboardType: TextInputType.number,
+                          maxLength: 12,
+                        ),
+                        AppSpacing.h14,
+                        _buildFieldLabel('Full Name as per Aadhaar*'),
+                        AppSpacing.h6,
+                        _buildTextInput(
+                          controller: _aadhaarFullNameController,
+                          hint: 'Chef Sanjeev',
+                        ),
+                        AppSpacing.h14,
+                        _buildFieldLabel('Upload Your Aadhaar Card*'),
+                        AppSpacing.h6,
+                        Obx(() {
+                          final c = RestaurantController.ensure();
+                          final path = c.aadhaarCardPath.value;
+                          final hasFile = path != null && path.isNotEmpty;
+                          final fileName = c.aadhaarCardFileName.value;
+
+                          if (hasFile) {
+                            return _buildUploadedFileCard(
+                              isPdf: fileName.toLowerCase().endsWith('.pdf'),
+                              fileName: fileName,
+                              fileSizeInfo:
+                                  'Aadhaar document selected • Ready to submit',
+                              onReupload: () => c.pickAadhaarCard(),
+                            );
+                          }
+                          return _buildUploadBox(
+                            title: 'Tap to upload Aadhaar Card',
+                            subtitle: 'JPEG/PNG/PDF < 5MB',
+                            onTap: () => c.pickAadhaarCard(),
+                          );
+                        }),
+                        AppSpacing.h6,
+                        const Text(
+                          'PDF/JPEG/PNG < 5MB',
+                          style: TextStyle(
+                            color: Color(0xFF94A3B8),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  AppSpacing.h16,
+
+                  // 4. GST DETAILS
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
                     child: _buildSectionCard(
@@ -488,7 +618,7 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
                           AppSpacing.h6,
                           _buildTextInput(
                             controller: _gstNameController,
-                            hint: 'John Doe Trading',
+                            hint: 'Gourmet Foods Pvt Ltd',
                           ),
                           AppSpacing.h14,
                           _buildFieldLabel(
@@ -496,33 +626,33 @@ class _RestaurantDocumentsScreenState extends State<RestaurantDocumentsScreen> {
                           AppSpacing.h6,
                           _buildTextInput(
                             controller: _gstAddressController,
-                            hint: 'Same as PAN address',
+                            hint: 'Connaught Place, New Delhi',
                             maxLines: 2,
                           ),
                           AppSpacing.h14,
                           _buildFieldLabel('Upload GST Certificate'),
                           AppSpacing.h6,
-                          if (_hasUploadedGst)
-                            _buildUploadedFileCard(
-                              isPdf: true,
-                              fileName: 'gst_certificate.pdf',
-                              fileSizeInfo: '1.1 MB • Uploaded',
-                              onReupload: () {
-                                setState(() {
-                                  _hasUploadedGst = true;
-                                });
-                              },
-                            )
-                          else
-                            _buildUploadBox(
+                          Obx(() {
+                            final c = RestaurantController.ensure();
+                            final path = c.gstCertificatePath.value;
+                            final hasFile = path != null && path.isNotEmpty;
+                            final fileName = c.gstCertificateFileName.value;
+
+                            if (hasFile) {
+                              return _buildUploadedFileCard(
+                                isPdf: fileName.toLowerCase().endsWith('.pdf'),
+                                fileName: fileName,
+                                fileSizeInfo:
+                                    'GST Certificate selected • Ready to submit',
+                                onReupload: () => c.pickGstCertificate(),
+                              );
+                            }
+                            return _buildUploadBox(
                               title: 'Tap to upload GST Certificate',
                               subtitle: 'PDF/JPEG/PNG < 5MB',
-                              onTap: () {
-                                setState(() {
-                                  _hasUploadedGst = true;
-                                });
-                              },
-                            ),
+                              onTap: () => c.pickGstCertificate(),
+                            );
+                          }),
                           AppSpacing.h6,
                           const Text(
                             'PDF/JPEG/PNG < 5MB',

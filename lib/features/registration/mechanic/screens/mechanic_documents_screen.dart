@@ -1,1005 +1,482 @@
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:get/get.dart';
+import 'package:get/get_state_manager/src/rx_flutter/rx_obx_widget.dart';
+import 'package:metkart_vendor/features/registration/mechanic/screens/mecani.register.dart'
+    show MechanicRegistrationController;
+import 'package:metkart_vendor/features/registration/mechanic/screens/mecanic.form.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../routes/app_routes.dart';
-import '../../common/widgets/registration_header_bar.dart';
-import '../../common/widgets/registration_progress_bar.dart';
 
-/// Screen 5 of Mechanic Registration: Documents & Bank Account Verification.
-///
-/// Features:
-/// - Standard RegistrationHeaderBar (Step 5 of 5)
-/// - Step 5 progress bar indicator
-/// - PAN Card details & document upload
-/// - Aadhaar Card details & document upload
-/// - GST Certificate conditional selection & upload
-/// - Workshop & Pollution Certificate conditional selection & upload
-/// - Bank Account Details with mismatch validation
-/// - Mandatory declaration checkbox
-/// - Proceed to Mechanic Registration Success screen
-class MechanicDocumentsScreen extends StatefulWidget {
+/// Step 5 of 5 : PAN, Aadhaar, GST, Workshop license, Bank + final submit
+class MechanicDocumentsScreen extends StatelessWidget {
   const MechanicDocumentsScreen({super.key});
 
-  @override
-  State<MechanicDocumentsScreen> createState() =>
-      _MechanicDocumentsScreenState();
-}
-
-class _MechanicDocumentsScreenState extends State<MechanicDocumentsScreen> {
-  final ScrollController _scrollController = ScrollController();
-
-  // --- PAN Controllers ---
-  final TextEditingController _panNumberController =
-      TextEditingController(text: 'ABCDE1234F');
-  final TextEditingController _panOwnerNameController =
-      TextEditingController(text: 'Rahul Sharma');
-  final TextEditingController _panDobController =
-      TextEditingController(text: '15/08/1992');
-  String? _uploadedPanFileName = 'pan_card_rahul.pdf';
-
-  // --- Aadhaar Controllers ---
-  final TextEditingController _aadhaarNumberController =
-      TextEditingController(text: '4567 8901 2345');
-  final TextEditingController _aadhaarNameController =
-      TextEditingController(text: 'Rahul Sharma');
-  final TextEditingController _aadhaarAddressController = TextEditingController(
-      text: 'Shop 12, Auto Complex, Sector 18, Noida, Uttar Pradesh - 201301');
-  String? _uploadedAadhaarFileName = 'aadhaar_front_back.pdf';
-
-  // --- GST Controllers ---
-  bool _hasGst = false;
-  final TextEditingController _gstNumberController =
-      TextEditingController(text: '07AAAAA0000A1Z5');
-  final TextEditingController _gstBusinessNameController =
-      TextEditingController(text: 'Speedy Auto Care & Services');
-  String? _uploadedGstFileName;
-
-  // --- Workshop & Pollution Certificate Controllers ---
-  bool _hasWorkshopLicense = false;
-  final TextEditingController _workshopLicenseController =
-      TextEditingController(text: 'DL-WKS-2024-9841');
-  String? _uploadedWorkshopFileName;
-
-  // --- Bank Account Controllers ---
-  final TextEditingController _bankAccountController =
-      TextEditingController(text: '98765432101234');
-  final TextEditingController _confirmAccountController =
-      TextEditingController(text: '98765432101234');
-  final TextEditingController _ifscController =
-      TextEditingController(text: 'SBIN0001234');
-  String _accountType = 'Current Account';
-  bool _obscureBankAccount = true;
-
-  // --- Declaration ---
-  bool _agreedToDeclaration = true;
-
-  final List<String> _accountTypeOptions = [
-    'Current Account',
-    'Savings A/C',
-  ];
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    _panNumberController.dispose();
-    _panOwnerNameController.dispose();
-    _panDobController.dispose();
-    _aadhaarNumberController.dispose();
-    _aadhaarNameController.dispose();
-    _aadhaarAddressController.dispose();
-    _gstNumberController.dispose();
-    _gstBusinessNameController.dispose();
-    _workshopLicenseController.dispose();
-    _bankAccountController.dispose();
-    _confirmAccountController.dispose();
-    _ifscController.dispose();
-    super.dispose();
-  }
-
-  bool get _isAccountMatched =>
-      _confirmAccountController.text.isEmpty ||
-      _bankAccountController.text == _confirmAccountController.text;
-
-  Future<void> _pickDate() async {
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime(1992, 8, 15),
-      firstDate: DateTime(1950),
-      lastDate: DateTime.now(),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: AppColors.brandGreenDark,
-              onPrimary: Colors.white,
-              onSurface: AppColors.textPrimary,
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
-    if (picked != null) {
-      final formatted =
-          "${picked.day.toString().padLeft(2, '0')}/${picked.month.toString().padLeft(2, '0')}/${picked.year}";
-      setState(() {
-        _panDobController.text = formatted;
-      });
-    }
-  }
-
-  void _onSubmit() {
-    if (_panNumberController.text.trim().isEmpty) {
-      Get.snackbar(
-        'Required Field Missing',
-        'Please enter PAN number',
-        snackPosition: SnackPosition.BOTTOM,
-      );
-      return;
-    }
-    if (_aadhaarNumberController.text.trim().isEmpty) {
-      Get.snackbar(
-        'Required Field Missing',
-        'Please enter Aadhaar card number',
-        snackPosition: SnackPosition.BOTTOM,
-      );
-      return;
-    }
-    if (!_isAccountMatched) {
-      Get.snackbar(
-        'Account Mismatch',
-        'Bank account numbers do not match. Please verify.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: AppColors.errorLight,
-        colorText: AppColors.error,
-      );
-      return;
-    }
-    if (!_agreedToDeclaration) {
-      Get.snackbar(
-        'Declaration Required',
-        'Please accept the declaration to submit your application.',
-        snackPosition: SnackPosition.BOTTOM,
-      );
-      return;
-    }
-
-    // Navigate directly to Mechanic Registration Success screen
-    Get.toNamed(AppRoutes.mechanicSuccess);
-  }
+  static const _qLabel = TextStyle(
+    color: Color(0xFF334155),
+    fontSize: 11.5,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0.3,
+  );
 
   @override
   Widget build(BuildContext context) {
-    final headerHeight = RegistrationHeaderBar.getHeight(context);
+    final c = MechanicRegistrationController.ensure();
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-      ),
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF8F9FA),
-        body: Stack(
+    return MechStepScaffold(
+      title: 'Mechanic Documents',
+      step: 5,
+      children: [
+        const Text(
+          'Enter details & upload valid documents for verification',
+          style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
+        ),
+        AppSpacing.h16,
+
+        // ================= PAN =================
+        MechCard(
+          icon: Icons.credit_card_outlined,
+          iconInCircle: true,
+          titleColor: AppColors.brandGreenDark,
+          title: 'PAN Card',
+          subtitle:
+              'Enter PAN details for identity verification and tax compliance',
           children: [
-            // 1. SCROLLABLE CONTENT (Layer 1: Scrolls under the green header)
-            SingleChildScrollView(
-              controller: _scrollController,
-              physics: const ClampingScrollPhysics(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(height: headerHeight + 14.0),
-
-                  // Step Progress Line on the screen (Step 5 of 5)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20.0),
-                    child: RegistrationProgressBar(
-                      currentStep: 5,
-                      totalSteps: 5,
-                      height: 4.5,
-                    ),
-                  ),
-
-                  AppSpacing.h14,
-
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20.0),
-                    child: Text(
-                      'Enter details & upload valid documents for verification',
-                      style: TextStyle(
-                        color: Color(0xFF64748B),
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ),
-
-                  AppSpacing.h16,
-
-                  // ================= CARD 1: PAN CARD =================
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.credit_card_outlined,
-                      title: 'PAN Card',
-                      subtitle:
-                          'Enter PAN details for identity verification and tax compliance',
-                      children: [
-                        _buildFieldLabel('PAN NUMBER *'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _panNumberController,
-                          hint: 'ABCDE1234F',
-                          textCapitalization: TextCapitalization.characters,
-                        ),
-                        AppSpacing.h12,
-                        _buildFieldLabel('ENTER OWNER NAME *'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _panOwnerNameController,
-                          hint: 'Enter full name as per PAN',
-                        ),
-                        AppSpacing.h12,
-                        _buildFieldLabel(
-                            'ENTER DATE OF BIRTH (DD/MM/YYYY) *'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _panDobController,
-                          hint: 'DD / MM / YYYY',
-                          keyboardType: TextInputType.datetime,
-                          suffixIcon: IconButton(
-                            icon: const Icon(
-                              Icons.calendar_month_outlined,
-                              size: 19,
-                              color: AppColors.brandGreenDark,
-                            ),
-                            onPressed: _pickDate,
-                          ),
-                        ),
-                        AppSpacing.h14,
-                        _buildUploadBox(
-                          title: 'UPLOAD PAN CARD',
-                          subtitle: _uploadedPanFileName != null
-                              ? 'File: $_uploadedPanFileName'
-                              : 'Clear & readable image or PDF (Max 5MB)',
-                          isUploaded: _uploadedPanFileName != null,
-                          onTap: () {
-                            setState(() {
-                              _uploadedPanFileName = _uploadedPanFileName == null
-                                  ? 'pan_card_rahul.pdf'
-                                  : null;
-                            });
-                            Get.snackbar(
-                              _uploadedPanFileName != null
-                                  ? 'PAN Card Uploaded'
-                                  : 'PAN Card Removed',
-                              _uploadedPanFileName != null
-                                  ? 'pan_card_rahul.pdf selected'
-                                  : 'You can select a new file',
-                              snackPosition: SnackPosition.BOTTOM,
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  AppSpacing.h16,
-
-                  // ================= CARD 2: AADHAAR CARD DETAILS =================
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.badge_outlined,
-                      title: 'AADHAAR CARD DETAILS',
-                      subtitle:
-                          'Enter valid 12-digit Aadhaar for KYC verification',
-                      children: [
-                        _buildFieldLabel('AADHAAR NUMBER *'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _aadhaarNumberController,
-                          hint: '1234 5678 9012',
-                          keyboardType: TextInputType.number,
-                        ),
-                        AppSpacing.h12,
-                        _buildFieldLabel('ENTER FULL NAME *'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _aadhaarNameController,
-                          hint: 'Enter full name as per Aadhaar',
-                        ),
-                        AppSpacing.h12,
-                        _buildFieldLabel(
-                            'PERMANENT ADDRESS (AS PER AADHAAR)'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _aadhaarAddressController,
-                          hint: 'Enter your permanent address',
-                          maxLines: 2,
-                        ),
-                        AppSpacing.h14,
-                        _buildUploadBox(
-                          title: 'UPLOAD AADHAAR CARD',
-                          subtitle: _uploadedAadhaarFileName != null
-                              ? 'File: $_uploadedAadhaarFileName'
-                              : 'Front & back photo or PDF (Max 5MB)',
-                          isUploaded: _uploadedAadhaarFileName != null,
-                          onTap: () {
-                            setState(() {
-                              _uploadedAadhaarFileName =
-                                  _uploadedAadhaarFileName == null
-                                      ? 'aadhaar_front_back.pdf'
-                                      : null;
-                            });
-                            Get.snackbar(
-                              _uploadedAadhaarFileName != null
-                                  ? 'Aadhaar Card Uploaded'
-                                  : 'Aadhaar Card Removed',
-                              _uploadedAadhaarFileName != null
-                                  ? 'aadhaar_front_back.pdf selected'
-                                  : 'You can select a new file',
-                              snackPosition: SnackPosition.BOTTOM,
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  AppSpacing.h16,
-
-                  // ================= CARD 3: GST CERTIFICATE =================
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.receipt_long_outlined,
-                      title: 'GST Certificate',
-                      subtitle:
-                          'Select if your workshop holds a registered GSTIN',
-                      children: [
-                        const Text(
-                          'DO YOU HAVE A GST REGISTERED?',
-                          style: TextStyle(
-                            color: Color(0xFF334155),
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        AppSpacing.h8,
-                        Row(
-                          children: [
-                            _buildRadioOption(
-                              title: 'YES',
-                              isSelected: _hasGst,
-                              onTap: () {
-                                setState(() {
-                                  _hasGst = true;
-                                });
-                              },
-                            ),
-                            const SizedBox(width: 24),
-                            _buildRadioOption(
-                              title: 'NO',
-                              isSelected: !_hasGst,
-                              onTap: () {
-                                setState(() {
-                                  _hasGst = false;
-                                });
-                              },
-                            ),
-                          ],
-                        ),
-                        if (_hasGst) ...[
-                          AppSpacing.h14,
-                          _buildFieldLabel('GSTIN NUMBER *'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _gstNumberController,
-                            hint: '07AAAAA0000A1Z5',
-                            textCapitalization: TextCapitalization.characters,
-                          ),
-                          AppSpacing.h12,
-                          _buildFieldLabel('LEGAL BUSINESS NAME *'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _gstBusinessNameController,
-                            hint: 'Enter legal registered business name',
-                          ),
-                          AppSpacing.h14,
-                          _buildUploadBox(
-                            title: 'UPLOAD GST CERTIFICATE',
-                            subtitle: _uploadedGstFileName != null
-                                ? 'File: $_uploadedGstFileName'
-                                : 'Upload GST registration document',
-                            isUploaded: _uploadedGstFileName != null,
-                            onTap: () {
-                              setState(() {
-                                _uploadedGstFileName =
-                                    _uploadedGstFileName == null
-                                        ? 'gst_certificate.pdf'
-                                        : null;
-                              });
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-
-                  AppSpacing.h16,
-
-                  // ================= CARD 4: WORKSHOP & POLLUTION CERTIFICATE =================
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.verified_user_outlined,
-                      title: 'WORKSHOP & POLLUTION CERTIFICATE',
-                      subtitle:
-                          'Workshop establishment license or state pollution control certificate',
-                      children: [
-                        const Text(
-                          'DO YOU HAVE WORKSHOP LICENSE / POLLUTION CERTIFICATE?',
-                          style: TextStyle(
-                            color: Color(0xFF334155),
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        AppSpacing.h8,
-                        Row(
-                          children: [
-                            _buildRadioOption(
-                              title: 'YES',
-                              isSelected: _hasWorkshopLicense,
-                              onTap: () {
-                                setState(() {
-                                  _hasWorkshopLicense = true;
-                                });
-                              },
-                            ),
-                            const SizedBox(width: 24),
-                            _buildRadioOption(
-                              title: 'NO',
-                              isSelected: !_hasWorkshopLicense,
-                              onTap: () {
-                                setState(() {
-                                  _hasWorkshopLicense = false;
-                                });
-                              },
-                            ),
-                          ],
-                        ),
-                        if (_hasWorkshopLicense) ...[
-                          AppSpacing.h14,
-                          _buildFieldLabel('LICENSE / CERTIFICATE NUMBER *'),
-                          AppSpacing.h6,
-                          _buildTextInput(
-                            controller: _workshopLicenseController,
-                            hint: 'Enter license number',
-                          ),
-                          AppSpacing.h14,
-                          _buildUploadBox(
-                            title: 'UPLOAD WORKSHOP / POLLUTION CERTIFICATE',
-                            subtitle: _uploadedWorkshopFileName != null
-                                ? 'File: $_uploadedWorkshopFileName'
-                                : 'Upload valid establishment or pollution certificate',
-                            isUploaded: _uploadedWorkshopFileName != null,
-                            onTap: () {
-                              setState(() {
-                                _uploadedWorkshopFileName =
-                                    _uploadedWorkshopFileName == null
-                                        ? 'workshop_license.pdf'
-                                        : null;
-                              });
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-
-                  AppSpacing.h16,
-
-                  // ================= CARD 5: BANK ACCOUNT DETAILS =================
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildSectionCard(
-                      icon: Icons.account_balance_outlined,
-                      title: 'BANK ACCOUNT DETAILS',
-                      subtitle:
-                          'Bank account for receiving customer payouts and service fees',
-                      children: [
-                        _buildFieldLabel('BANK ACCOUNT NUMBER *'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _bankAccountController,
-                          hint: 'Enter bank account number',
-                          keyboardType: TextInputType.number,
-                          obscureText: _obscureBankAccount,
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscureBankAccount
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                              size: 18,
-                              color: const Color(0xFF64748B),
-                            ),
-                            onPressed: () {
-                              setState(() {
-                                _obscureBankAccount = !_obscureBankAccount;
-                              });
-                            },
-                          ),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                        AppSpacing.h12,
-                        _buildFieldLabel('RE-ENTER BANK ACCOUNT NUMBER *'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _confirmAccountController,
-                          hint: 'Re-enter account number',
-                          keyboardType: TextInputType.number,
-                          borderColor: !_isAccountMatched
-                              ? const Color(0xFFEF4444)
-                              : null,
-                          onChanged: (_) => setState(() {}),
-                        ),
-                        if (!_isAccountMatched) ...[
-                          AppSpacing.h4,
-                          const Text(
-                            'Bank account number does not match',
-                            style: TextStyle(
-                              color: Color(0xFFEF4444),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                        AppSpacing.h12,
-                        _buildFieldLabel('IFSC CODE (11 CHARACTERS)*'),
-                        AppSpacing.h6,
-                        _buildTextInput(
-                          controller: _ifscController,
-                          hint: 'SBIN0001234',
-                          textCapitalization: TextCapitalization.characters,
-                        ),
-                        AppSpacing.h12,
-                        _buildFieldLabel('ACCOUNT TYPE *'),
-                        AppSpacing.h6,
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14.0),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12.0),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: _accountType,
-                              isExpanded: true,
-                              icon: const Icon(
-                                Icons.arrow_drop_down,
-                                color: Color(0xFF64748B),
-                              ),
-                              items: _accountTypeOptions.map((type) {
-                                return DropdownMenuItem<String>(
-                                  value: type,
-                                  child: Text(
-                                    type,
-                                    style: const TextStyle(
-                                      color: Color(0xFF1E293B),
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                              onChanged: (value) {
-                                if (value != null) {
-                                  setState(() {
-                                    _accountType = value;
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  AppSpacing.h20,
-
-                  // ================= DECLARATION CHECKBOX =================
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14.0,
-                        vertical: 12.0,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.brandGreenDark,
-                        borderRadius: BorderRadius.circular(14.0),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x18000000),
-                            blurRadius: 6,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Theme(
-                            data: ThemeData(
-                              unselectedWidgetColor: Colors.white70,
-                            ),
-                            child: SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: Checkbox(
-                                value: _agreedToDeclaration,
-                                activeColor: Colors.white,
-                                checkColor: AppColors.brandGreenDark,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                onChanged: (val) {
-                                  setState(() {
-                                    _agreedToDeclaration = val ?? false;
-                                  });
-                                },
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          const Expanded(
-                            child: Text(
-                              'I hereby declare that all information and documents provided are genuine, authentic and accurate to the best of my knowledge.',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11.5,
-                                height: 1.35,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  AppSpacing.h20,
-
-                  // ================= SUBMIT ACTION BUTTON =================
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 50,
-                      child: ElevatedButton(
-                        onPressed: _onSubmit,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.brandGreenDark,
-                          foregroundColor: Colors.white,
-                          elevation: 2,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(25.0),
-                          ),
-                        ),
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              'SUBMIT APPLICATION',
-                              style: TextStyle(
-                                fontSize: 14.0,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                            SizedBox(width: 8),
-                            Icon(Icons.arrow_forward_rounded, size: 18),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  AppSpacing.h32,
-                ],
-              ),
+            const MechLabel('PAN NUMBER *'),
+            AppSpacing.h6,
+            MechTextField(
+              controller: c.panNumberCtrl,
+              hint: 'ABCDE1234F',
+              capitalization: TextCapitalization.characters,
+              formatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                LengthLimitingTextInputFormatter(10),
+              ],
             ),
-
-            // 2. GREEN APP BAR (Layer 2: Positioned on top with Step 5 of 5)
-            const RegistrationHeaderBar(
-              title: 'Mechanic Documents',
-              currentStep: 5,
-              totalSteps: 5,
+            AppSpacing.h12,
+            const MechLabel('OWNER NAME (AS PER PAN) *'),
+            AppSpacing.h6,
+            MechTextField(
+              controller: c.panNameCtrl,
+              hint: 'Enter full name as per PAN',
+              formatters: [LengthLimitingTextInputFormatter(120)],
+            ),
+            AppSpacing.h14,
+            Obx(
+              () => MechUploadBox(
+                title: 'UPLOAD PAN CARD *',
+                emptyHint: 'Clear & readable image or PDF (Max 5MB)',
+                fileName: c.panCardFileName.value.isNotEmpty &&
+                        c.panCardPath.value != null
+                    ? c.panCardFileName.value
+                    : c.panFile.value?.name,
+                filePath: c.panCardPath.value,
+                onPick: c.pickPanCard,
+                onClear: c.panCardPath.value != null
+                    ? () {
+                        c.panCardPath.value = null;
+                        c.panFile.value = null;
+                      }
+                    : null,
+              ),
             ),
           ],
         ),
-      ),
-    );
-  }
 
-  // --- Helper Widgets ---
+        AppSpacing.h16,
 
-  Widget _buildSectionCard({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required List<Widget> children,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16.0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18.0),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06000000),
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE8F5E9),
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: Icon(
-                    icon,
+        // ================= AADHAAR =================
+        MechCard(
+          icon: Icons.badge_outlined,
+          iconInCircle: true,
+          titleColor: AppColors.brandGreenDark,
+          title: 'AADHAAR CARD DETAILS',
+          subtitle: 'Enter valid 12-digit Aadhaar for KYC verification',
+          children: [
+            const MechLabel('AADHAAR NUMBER *'),
+            AppSpacing.h6,
+            MechTextField(
+              controller: c.aadhaarNumberCtrl,
+              hint: '123456789012',
+              keyboardType: TextInputType.number,
+              formatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(12),
+              ],
+            ),
+            AppSpacing.h12,
+            const MechLabel('FULL NAME (AS PER AADHAAR) *'),
+            AppSpacing.h6,
+            MechTextField(
+              controller: c.aadhaarNameCtrl,
+              hint: 'Enter full name as per Aadhaar',
+            ),
+            AppSpacing.h12,
+            const MechLabel('PERMANENT ADDRESS (AS PER AADHAAR)'),
+            AppSpacing.h6,
+            MechTextField(
+              controller: c.aadhaarAddressCtrl,
+              hint: 'Enter your permanent address',
+              maxLines: 2,
+            ),
+            AppSpacing.h14,
+            Obx(
+              () => MechUploadBox(
+                title: 'UPLOAD AADHAAR CARD *',
+                emptyHint: 'Front & back photo or PDF (Max 5MB)',
+                fileName: c.aadhaarCardFileName.value.isNotEmpty &&
+                        c.aadhaarCardPath.value != null
+                    ? c.aadhaarCardFileName.value
+                    : c.aadhaarFile.value?.name,
+                filePath: c.aadhaarCardPath.value,
+                onPick: c.pickAadhaarCard,
+                onClear: c.aadhaarCardPath.value != null
+                    ? () {
+                        c.aadhaarCardPath.value = null;
+                        c.aadhaarFile.value = null;
+                      }
+                    : null,
+              ),
+            ),
+          ],
+        ),
+
+        AppSpacing.h16,
+
+        // ================= GST =================
+        MechCard(
+          icon: Icons.receipt_long_outlined,
+          iconInCircle: true,
+          titleColor: AppColors.brandGreenDark,
+          title: 'GST Certificate',
+          subtitle: 'Select if your workshop holds a registered GSTIN',
+          children: [
+            const Text('DO YOU HAVE GST REGISTRATION?', style: _qLabel),
+            AppSpacing.h8,
+            Obx(
+              () => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      MechRadio(
+                        title: 'YES',
+                        selected: c.hasGst.value,
+                        onTap: () => c.hasGst.value = true,
+                      ),
+                      const SizedBox(width: 24),
+                      MechRadio(
+                        title: 'NO',
+                        selected: !c.hasGst.value,
+                        onTap: () => c.hasGst.value = false,
+                      ),
+                    ],
+                  ),
+                  if (c.hasGst.value) ...[
+                    AppSpacing.h14,
+                    const MechLabel('GSTIN NUMBER *'),
+                    AppSpacing.h6,
+                    MechTextField(
+                      controller: c.gstNumberCtrl,
+                      hint: '22AAAAA0000A1Z5',
+                      capitalization: TextCapitalization.characters,
+                      formatters: [LengthLimitingTextInputFormatter(15)],
+                    ),
+                    AppSpacing.h12,
+                    const MechLabel('LEGAL BUSINESS NAME *'),
+                    AppSpacing.h6,
+                    MechTextField(
+                      controller: c.gstNameCtrl,
+                      hint: 'Enter legal registered business name',
+                    ),
+                    AppSpacing.h12,
+                    const MechLabel(
+                      'REGISTERED BUSINESS ADDRESS (defaults to workshop address)',
+                    ),
+                    AppSpacing.h6,
+                    MechTextField(
+                      controller: c.gstAddressCtrl,
+                      hint: 'Enter GST registered address',
+                      maxLines: 2,
+                    ),
+                    AppSpacing.h14,
+                    Obx(
+                      () => MechUploadBox(
+                        title: 'UPLOAD GST CERTIFICATE *',
+                        emptyHint: 'Upload GST registration document',
+                        fileName: c.gstCertificateFileName.value.isNotEmpty &&
+                                c.gstCertificatePath.value != null
+                            ? c.gstCertificateFileName.value
+                            : c.gstFile.value?.name,
+                        filePath: c.gstCertificatePath.value,
+                        onPick: c.pickGstCertificate,
+                        onClear: c.gstCertificatePath.value != null
+                            ? () {
+                                c.gstCertificatePath.value = null;
+                                c.gstFile.value = null;
+                              }
+                            : null,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+
+        AppSpacing.h16,
+
+        // ================= WORKSHOP / TRADE LICENSE =================
+        MechCard(
+          icon: Icons.verified_user_outlined,
+          iconInCircle: true,
+          titleColor: AppColors.brandGreenDark,
+          title: 'WORKSHOP & POLLUTION CERTIFICATE',
+          subtitle: 'Workshop establishment license or state pollution control certificate',
+          children: [
+            const Text(
+              'DO YOU HAVE WORKSHOP LICENSE / CERTIFICATE?',
+              style: _qLabel,
+            ),
+            AppSpacing.h8,
+            Obx(
+              () => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      MechRadio(
+                        title: 'YES',
+                        selected: c.hasLicense.value,
+                        onTap: () => c.hasLicense.value = true,
+                      ),
+                      const SizedBox(width: 24),
+                      MechRadio(
+                        title: 'NO',
+                        selected: !c.hasLicense.value,
+                        onTap: () => c.hasLicense.value = false,
+                      ),
+                    ],
+                  ),
+                  if (c.hasLicense.value) ...[
+                    AppSpacing.h14,
+                    const MechLabel('LICENSE / CERTIFICATE NUMBER *'),
+                    AppSpacing.h6,
+                    MechTextField(
+                      controller: c.licenseNumberCtrl,
+                      hint: 'e.g. TL-12345',
+                    ),
+                    AppSpacing.h14,
+                    Obx(
+                      () => MechUploadBox(
+                        title: 'UPLOAD LICENSE / CERTIFICATE',
+                        emptyHint: 'Valid establishment or pollution certificate',
+                        fileName: c.tradeLicenseFileName.value.isNotEmpty &&
+                                c.tradeLicensePath.value != null
+                            ? c.tradeLicenseFileName.value
+                            : c.licenseFile.value?.name,
+                        filePath: c.tradeLicensePath.value,
+                        onPick: c.pickTradeLicense,
+                        onClear: c.tradeLicensePath.value != null
+                            ? () {
+                                c.tradeLicensePath.value = null;
+                                c.licenseFile.value = null;
+                              }
+                            : null,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+
+        AppSpacing.h16,
+
+        // ================= BANK =================
+        MechCard(
+          icon: Icons.account_balance_outlined,
+          iconInCircle: true,
+          titleColor: AppColors.brandGreenDark,
+          title: 'BANK ACCOUNT DETAILS',
+          subtitle:
+              'Bank account for receiving customer payouts and service fees',
+          children: [
+            const MechLabel('BANK ACCOUNT NUMBER *'),
+            AppSpacing.h6,
+            Obx(
+              () => MechTextField(
+                controller: c.bankAccountCtrl,
+                hint: 'Enter bank account number',
+                keyboardType: TextInputType.number,
+                obscure: c.obscureBank.value,
+                formatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(18),
+                ],
+                onChanged: (_) => c.onAccountChanged(),
+                suffix: IconButton(
+                  icon: Icon(
+                    c.obscureBank.value
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
                     size: 18,
-                    color: AppColors.brandGreenDark,
+                    color: const Color(0xFF64748B),
+                  ),
+                  onPressed: () =>
+                      c.obscureBank.value = !c.obscureBank.value,
+                ),
+              ),
+            ),
+            AppSpacing.h12,
+            const MechLabel('RE-ENTER BANK ACCOUNT NUMBER *'),
+            AppSpacing.h6,
+            Obx(
+              () => MechTextField(
+                controller: c.bankConfirmCtrl,
+                hint: 'Re-enter account number',
+                keyboardType: TextInputType.number,
+                borderColor: c.accountMismatch.value
+                    ? const Color(0xFFEF4444)
+                    : null,
+                formatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(18),
+                ],
+                onChanged: (_) => c.onAccountChanged(),
+              ),
+            ),
+            Obx(
+              () => c.accountMismatch.value
+                  ? const Padding(
+                      padding: EdgeInsets.only(top: 4.0),
+                      child: Text(
+                        'Bank account number does not match',
+                        style: TextStyle(
+                          color: Color(0xFFEF4444),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+            AppSpacing.h12,
+            const MechLabel('IFSC CODE (11 CHARACTERS) *'),
+            AppSpacing.h6,
+            MechTextField(
+              controller: c.ifscCtrl,
+              hint: 'HDFC0001234',
+              capitalization: TextCapitalization.characters,
+              formatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                LengthLimitingTextInputFormatter(11),
+              ],
+            ),
+            AppSpacing.h12,
+            const MechLabel('ACCOUNT TYPE *'),
+            AppSpacing.h6,
+            Obx(
+              () => MechDropdown(
+                value: c.accountType.value,
+                items: MechanicRegistrationController.accountTypes,
+                onChanged: (v) {
+                  if (v != null) c.accountType.value = v;
+                },
+              ),
+            ),
+            AppSpacing.h14,
+            const MechLabel('UPLOAD CANCELLED CHEQUE / PASSBOOK (OPTIONAL)'),
+            AppSpacing.h6,
+            Obx(
+              () => MechUploadBox(
+                title: 'CANCELLED CHEQUE / PASSBOOK',
+                emptyHint: 'Upload cancelled cheque or passbook copy (Max 5MB)',
+                fileName: c.bankProofFileName.value.isNotEmpty &&
+                        c.bankProofPath.value != null
+                    ? c.bankProofFileName.value
+                    : c.bankProof.value?.name,
+                filePath: c.bankProofPath.value,
+                onPick: c.pickBankProof,
+                onClear: c.bankProofPath.value != null
+                    ? () {
+                        c.bankProofPath.value = null;
+                        c.bankProof.value = null;
+                      }
+                    : null,
+              ),
+            ),
+          ],
+        ),
+
+        AppSpacing.h20,
+
+        // ================= DECLARATION =================
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 12.0),
+          decoration: BoxDecoration(
+            color: AppColors.brandGreenDark,
+            borderRadius: BorderRadius.circular(14.0),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x18000000),
+                blurRadius: 6,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Theme(
+                data: ThemeData(unselectedWidgetColor: Colors.white70),
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: Obx(
+                    () => Checkbox(
+                      value: c.agreedToDeclaration.value,
+                      activeColor: Colors.white,
+                      checkColor: AppColors.brandGreenDark,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      onChanged: (v) =>
+                          c.agreedToDeclaration.value = v ?? false,
+                    ),
                   ),
                 ),
               ),
               const SizedBox(width: 10),
-              Expanded(
+              const Expanded(
                 child: Text(
-                  title,
-                  style: const TextStyle(
-                    color: AppColors.brandGreenDark,
-                    fontSize: 14.0,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.2,
+                  'I hereby declare that all information and documents provided are genuine, authentic and accurate to the best of my knowledge.',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                    height: 1.35,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
             ],
           ),
-          AppSpacing.h6,
-          Text(
-            subtitle,
-            style: const TextStyle(
-              color: Color(0xFF64748B),
-              fontSize: 12.0,
-              height: 1.35,
-            ),
-          ),
-          AppSpacing.h14,
-          ...children,
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFieldLabel(String label) {
-    return Text(
-      label,
-      style: const TextStyle(
-        color: Color(0xFF334155),
-        fontSize: 11.5,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.2,
-      ),
-    );
-  }
-
-  Widget _buildTextInput({
-    required TextEditingController controller,
-    required String hint,
-    TextInputType keyboardType = TextInputType.text,
-    TextCapitalization textCapitalization = TextCapitalization.none,
-    bool obscureText = false,
-    int maxLines = 1,
-    Widget? suffixIcon,
-    Color? borderColor,
-    ValueChanged<String>? onChanged,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12.0),
-        border: Border.all(color: borderColor ?? const Color(0xFFE2E8F0)),
-      ),
-      child: TextField(
-        controller: controller,
-        keyboardType: keyboardType,
-        textCapitalization: textCapitalization,
-        obscureText: obscureText,
-        maxLines: maxLines,
-        onChanged: onChanged,
-        style: const TextStyle(
-          color: Color(0xFF1E293B),
-          fontSize: 13.5,
-          fontWeight: FontWeight.w500,
         ),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: const TextStyle(
-            color: Color(0xFF94A3B8),
-            fontSize: 13.5,
-          ),
-          suffixIcon: suffixIcon,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14.0, vertical: 13.0),
-          border: InputBorder.none,
-        ),
-      ),
-    );
-  }
 
-  Widget _buildRadioOption({
-    required String title,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 18,
-            height: 18,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: isSelected
-                    ? AppColors.brandGreenDark
-                    : const Color(0xFF94A3B8),
-                width: 1.5,
-              ),
-            ),
-            child: isSelected
-                ? const Center(
-                    child: Icon(
-                      Icons.circle,
-                      size: 9,
-                      color: AppColors.brandGreenDark,
-                    ),
-                  )
-                : null,
-          ),
-          const SizedBox(width: 6),
-          Text(
-            title,
-            style: TextStyle(
-              color: isSelected
-                  ? AppColors.brandGreenDark
-                  : const Color(0xFF64748B),
-              fontSize: 12.5,
-              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+        AppSpacing.h20,
 
-  Widget _buildUploadBox({
-    required String title,
-    required String subtitle,
-    required bool isUploaded,
-    required VoidCallback onTap,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 13.0),
-      decoration: BoxDecoration(
-        color: isUploaded ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12.0),
-        border: Border.all(
-          color:
-              isUploaded ? const Color(0xFF86EFAC) : const Color(0xFFCBD5E1),
-          style: BorderStyle.solid,
+        // ================= SUBMIT (POST API) =================
+        Obx(
+          () => MechPrimaryButton(
+            label: 'SUBMIT APPLICATION',
+            loading: c.isSubmitting.value,
+            onPressed: c.submit,
+          ),
         ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: isUploaded
-                  ? const Color(0xFFDCFCE7)
-                  : const Color(0xFFE8F5E9),
-              borderRadius: BorderRadius.circular(8.0),
-            ),
-            child: Icon(
-              isUploaded
-                  ? Icons.check_circle_rounded
-                  : Icons.cloud_upload_outlined,
-              color: AppColors.brandGreenDark,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Color(0xFF1E293B),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    color: isUploaded
-                        ? AppColors.brandGreenDark
-                        : const Color(0xFF94A3B8),
-                    fontSize: 10.5,
-                    fontWeight: isUploaded ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton(
-            onPressed: onTap,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.brandGreenDark,
-              side: const BorderSide(
-                color: AppColors.brandGreenDark,
-                width: 1.2,
-              ),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8.0),
-              ),
-            ),
-            child: Text(
-              isUploaded ? 'Replace' : 'Choose File',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:metkart_vendor/features/api/dio.client.dart';
 import 'package:metkart_vendor/features/api/dio.errro.dart';
+import 'package:metkart_vendor/features/api/pre.service.dart';
 import 'package:metkart_vendor/features/api/toast.dart';
 
 import '../../../routes/app_routes.dart';
@@ -95,7 +96,7 @@ class AuthController extends GetxController {
 
       if (res.statusCode == 200 || res.statusCode == 201) {
         AppToast.success(res.data['message'] ?? "OTP verified successfully.");
-
+        PrefService.setString(PrefService.token, res.data['token']);
         if (Get.arguments is Map && Get.arguments['isReset'] == true) {
           Get.toNamed(AppRoutes.resetPassword);
           return;

@@ -132,13 +132,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
                       Obx(() {
                         final loading = _controller.isLoading.value;
                         final error = _controller.errorMessage.value;
-                        final hasProducts = _controller.products.isNotEmpty;
+                        RxBool hasProducts =
+                            _controller.products.isNotEmpty.obs;
                         final filtered = _controller.filteredProducts;
 
-                        if (loading && !hasProducts) {
+                        if (loading && !hasProducts.value) {
                           return _buildLoadingState();
                         }
-                        if (error.isNotEmpty && !hasProducts) {
+                        if (error.isNotEmpty && !hasProducts.value) {
                           return _buildErrorState(error);
                         }
                         if (filtered.isEmpty) {
@@ -628,7 +629,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   // ---------------------------------------------------------------------------
   // Empty State (no products yet, or search/filter yields nothing)
   // ---------------------------------------------------------------------------
-  Widget _buildEmptyState({required bool hasProducts}) {
+  Widget _buildEmptyState({required RxBool hasProducts}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 40.0, horizontal: 20.0),
@@ -642,7 +643,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
               shape: BoxShape.circle,
             ),
             child: Icon(
-              hasProducts
+              hasProducts.value
                   ? Icons.search_off_rounded
                   : Icons.inventory_2_outlined,
               size: 34,
@@ -651,7 +652,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
           ),
           AppSpacing.h16,
           Text(
-            hasProducts ? 'No matching products found' : 'No products yet',
+            hasProducts.value
+                ? 'No matching products found'
+                : 'No products yet',
             style: const TextStyle(
               fontSize: 16.0,
               fontWeight: FontWeight.w800,
@@ -661,7 +664,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
           const SizedBox(height: 4),
           Obx(
             () => Text(
-              hasProducts
+              hasProducts.value
                   ? (_controller.searchQuery.value.isNotEmpty
                         ? 'Try adjusting your search query for "${_controller.searchQuery.value}".'
                         : 'No products in this category.')
@@ -673,7 +676,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
               ),
             ),
           ),
-          if (hasProducts) ...[
+          if (hasProducts.value) ...[
             AppSpacing.h16,
             ElevatedButton(
               onPressed: () {
@@ -945,7 +948,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   ),
                   onTap: () {
                     Get.back();
-                    Get.offAllNamed(AppRoutes.startJourney);
+                    Get.offAllNamed(AppRoutes.splash);
                   },
                 ),
               ],

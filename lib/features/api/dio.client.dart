@@ -14,9 +14,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class DioClient {
   late final Dio _dio;
-  // final token = PrefService.getString(PrefService.token);
-  final token =
-      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZiMDAwNzc4ZWUyNzBmYTQ4ZDYwYmMyZCIsInJvbGUiOiJhZG1pbiIsImlhdCI6MTc5NTE2NDAyNSwiZXhwIjoxNzk1NzY4ODI1fQ._0ITQ44a2LAup8CYOpRUcl9KrQxVzVHsLfMUNT7M_Ak";
+  final token = PrefService.getString(PrefService.token);
+  // final token =
+  //     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZiMDAwNzc4ZWUyNzBmYTQ4ZDYwYmMyZCIsInJvbGUiOiJhZG1pbiIsImlhdCI6MTc5NTE2NDAyNSwiZXhwIjoxNzk1NzY4ODI1fQ._0ITQ44a2LAup8CYOpRUcl9KrQxVzVHsLfMUNT7M_Ak";
+
   DioClient() {
     _dio = Dio(
       BaseOptions(
@@ -56,7 +57,7 @@ class DioClient {
           maxWidth: 90,
           logPrint: (object) {
             print('\x1B[33m$object\x1B[0m');
-            print("token$token");
+            //   print("token$token");
           },
         ),
       )

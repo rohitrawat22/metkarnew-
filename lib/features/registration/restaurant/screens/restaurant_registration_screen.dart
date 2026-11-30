@@ -1,3 +1,4 @@
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -6,6 +7,7 @@ import 'package:metkart_vendor/features/registration/shopkeeper/screens/shopkeep
 import '../../../../core/constants/app_colors.dart';
 import '../../../../routes/app_routes.dart';
 import '../../common/widgets/registration_header_bar.dart';
+import '../controllers/restaurant_controller.dart';
 
 /// Restaurant registration: pick the service type loaded from
 /// GET /api/admin/vendor/shoptype/by-business/{businessTypeId}?isActive=true
@@ -80,6 +82,17 @@ class _RestaurantRegistrationScreenState
   /// Select the service and continue to the restaurant information step.
   void _onRegisterNow(ShopTypeModel option) {
     _controller.selectShopType(option);
+
+    final rc = RestaurantController.ensure();
+    if (_businessTypeId.isNotEmpty) {
+      rc.businessTypeId.value = _businessTypeId;
+    }
+    if (option.id != null) {
+      rc.shopTypeId.value = option.id!;
+    }
+    if (option.name != null) {
+      rc.selectedShopTypeName.value = option.name!;
+    }
 
     Get.toNamed(
       AppRoutes.restaurantInformation,

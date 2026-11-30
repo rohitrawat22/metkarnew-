@@ -16,8 +16,8 @@ class SplashRoutes {
   static final routes = <GetPage>[
     GetPage(
       name: AppRoutes.splash,
-      page: () => const InventoryScreen(),
-      binding: InventoryBinding(),
+      page: () => const SplashScreen(),
+      binding: SplashBinding(),
 
       transition: Transition.fadeIn,
     ),

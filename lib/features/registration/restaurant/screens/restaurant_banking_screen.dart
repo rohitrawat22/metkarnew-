@@ -1,12 +1,13 @@
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../routes/app_routes.dart';
 import '../../common/widgets/registration_header_bar.dart';
 import '../../common/widgets/registration_progress_bar.dart';
+import '../controllers/restaurant_controller.dart';
 
 /// Step 5 of 5 in Restaurant Onboarding:
 /// Bank Account Details, Passbook & Cancelled Cheque, and UPI Settlement Details.
@@ -22,21 +23,46 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
   final ScrollController _scrollController = ScrollController();
 
   // Bank Account Controllers
-  final TextEditingController _bankAccountController =
-      TextEditingController(text: '987654321234');
-  final TextEditingController _confirmAccountController =
-      TextEditingController(text: '987654321234');
-  final TextEditingController _ifscController =
-      TextEditingController(text: 'SBIN0001234');
+  final TextEditingController _bankAccountController = TextEditingController(
+    text: '987654321234',
+  );
+  final TextEditingController _confirmAccountController = TextEditingController(
+    text: '987654321234',
+  );
+  final TextEditingController _ifscController = TextEditingController(
+    text: 'SBIN0001234',
+  );
   String _accountType = 'Current A/C';
   bool _obscureBankAccount = true;
 
   // Passbook / Cheque Controllers
-  bool _hasUploadedCheque = true;
+  // Handled via RestaurantController.ensure().bankProofPath
 
   // UPI Controllers
-  final TextEditingController _upiController =
-      TextEditingController(text: 'thegourmetkitchen@okhdfcbank');
+  final TextEditingController _upiController = TextEditingController(
+    text: 'thegourmetkitchen@okhdfcbank',
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    final c = RestaurantController.ensure();
+    if (c.bankAccountController.text.isNotEmpty) {
+      _bankAccountController.text = c.bankAccountController.text;
+    }
+    if (c.confirmAccountController.text.isNotEmpty) {
+      _confirmAccountController.text = c.confirmAccountController.text;
+    }
+    if (c.ifscController.text.isNotEmpty) {
+      _ifscController.text = c.ifscController.text;
+    }
+    if (c.accountType.value.isNotEmpty) {
+      _accountType = c.accountType.value;
+    }
+    if (c.upiController.text.isNotEmpty) {
+      _upiController.text = c.upiController.text;
+    }
+  }
 
   @override
   void dispose() {
@@ -93,19 +119,14 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
       return;
     }
 
-    if (!_hasUploadedCheque) {
-      Get.snackbar(
-        'Document Required',
-        'Please upload a cancelled cheque or bank passbook.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.white,
-        colorText: Colors.black87,
-        margin: const EdgeInsets.all(16),
-      );
-      return;
-    }
+    final c = RestaurantController.ensure();
+    c.bankAccountController.text = _bankAccountController.text.trim();
+    c.confirmAccountController.text = _confirmAccountController.text.trim();
+    c.ifscController.text = _ifscController.text.trim().toUpperCase();
+    c.accountType.value = _accountType;
+    c.upiController.text = _upiController.text.trim();
 
-    Get.toNamed(AppRoutes.restaurantSuccess);
+    c.submitRestaurantOnboarding();
   }
 
   @override
@@ -162,8 +183,7 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
                     child: _buildSectionCard(
                       icon: Icons.account_balance_outlined,
                       title: 'BANK ACCOUNT DETAILS',
-                      subtitle:
-                          'This is where MetKart will deposit your food orders & dining earnings.',
+                      subtitle: 'This is where MetKart will deposit your food orders & dining earnings.',
                       children: [
                         _buildFieldLabel('Bank Account Number*'),
                         AppSpacing.h6,
@@ -324,36 +344,34 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
                     child: _buildSectionCard(
                       icon: Icons.receipt_long_outlined,
                       title: 'CANCELLED CHEQUE / PASSBOOK',
-                      subtitle:
-                          'Upload a cancelled cheque or front page of bank passbook for account verification.',
+                      subtitle: 'Upload a cancelled cheque or front page of bank passbook for account verification.',
                       children: [
                         _buildFieldLabel('Upload Cheque / Passbook*'),
                         AppSpacing.h6,
-                        if (_hasUploadedCheque)
-                          _buildUploadedFileCard(
-                            fileName: 'cancelled_cheque.pdf',
-                            fileSizeInfo: '1.1 MB • Uploaded',
-                            onReupload: () {
-                              setState(() {
-                                _hasUploadedCheque = true;
-                              });
-                            },
-                          )
-                        else
-                          _buildUploadBox(
+                        Obx(() {
+                          final c = RestaurantController.ensure();
+                          final path = c.bankProofPath.value;
+                          final hasFile = path != null && path.isNotEmpty;
+                          final fileName = c.bankProofFileName.value;
+
+                          if (hasFile) {
+                            return _buildUploadedFileCard(
+                              fileName: fileName,
+                              fileSizeInfo:
+                                  'Document selected • Ready to submit',
+                              onReupload: () => c.pickBankProof(),
+                            );
+                          }
+                          return _buildUploadBox(
                             title: 'Tap to upload Cheque or Passbook',
                             subtitle: 'PDF, JPG or PNG up to 5MB',
-                            onTap: () {
-                              setState(() {
-                                _hasUploadedCheque = true;
-                              });
-                            },
-                          ),
+                            onTap: () => c.pickBankProof(),
+                          );
+                        }),
                         AppSpacing.h10,
                         _buildGuidelineBox(
                           prefix: 'Important Note: ',
-                          text:
-                              'Account number, IFSC code, and Restaurant / Owner name must be clearly printed on the uploaded document.',
+                          text: 'Account number, IFSC code, and Restaurant / Owner name must be clearly printed on the uploaded document.',
                         ),
                       ],
                     ),
@@ -367,8 +385,7 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
                     child: _buildSectionCard(
                       icon: Icons.qr_code_rounded,
                       title: 'UPI SETTLEMENT DETAILS',
-                      subtitle:
-                          'Optional: Add your UPI ID for instant daily payouts and fast settlements.',
+                      subtitle: 'Optional: Add your UPI ID for instant daily payouts and fast settlements.',
                       children: [
                         _buildFieldLabel('Virtual Payment Address (UPI ID)'),
                         AppSpacing.h6,
@@ -456,32 +473,46 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
                     child: SizedBox(
                       width: double.infinity,
                       height: 50,
-                      child: ElevatedButton(
-                        onPressed: _submitBankingDetails,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.brandGreenDark,
-                          foregroundColor: Colors.white,
-                          elevation: 2,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(25.0),
-                          ),
-                        ),
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              'SUBMIT REGISTRATION',
-                              style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.5,
-                              ),
+                      child: Obx(() {
+                        final isBusy =
+                            RestaurantController.ensure().isSubmitting.value;
+
+                        return ElevatedButton(
+                          onPressed: isBusy ? null : _submitBankingDetails,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.brandGreenDark,
+                            foregroundColor: Colors.white,
+                            elevation: 2,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(25.0),
                             ),
-                            AppSpacing.w8,
-                            Icon(Icons.arrow_forward_rounded, size: 18),
-                          ],
-                        ),
-                      ),
+                          ),
+                          child: isBusy
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      'SUBMIT REGISTRATION',
+                                      style: TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                    AppSpacing.w8,
+                                    Icon(Icons.arrow_forward_rounded, size: 18),
+                                  ],
+                                ),
+                        );
+                      }),
                     ),
                   ),
 
@@ -518,10 +549,7 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16.0),
-        border: Border.all(
-          color: const Color(0xFFE8D375),
-          width: 1.2,
-        ),
+        border: Border.all(color: const Color(0xFFE8D375), width: 1.2),
         boxShadow: const [
           BoxShadow(
             color: Color(0x06000000),
@@ -542,11 +570,7 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
                   color: const Color(0xFFE8F5E9),
                   borderRadius: BorderRadius.circular(6.0),
                 ),
-                child: Icon(
-                  icon,
-                  color: AppColors.brandGreenDark,
-                  size: 17,
-                ),
+                child: Icon(icon, color: AppColors.brandGreenDark, size: 17),
               ),
               AppSpacing.w10,
               Expanded(
@@ -618,11 +642,12 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
         obscureText: obscureText,
         maxLength: maxLength,
         onChanged: onChanged,
-        buildCounter: (context,
-                {required currentLength,
-                required isFocused,
-                maxLength}) =>
-            null,
+        buildCounter: (
+          context, {
+          required currentLength,
+          required isFocused,
+          maxLength,
+        }) => null,
         style: const TextStyle(
           color: Color(0xFF1E293B),
           fontSize: 13.5,
@@ -630,13 +655,12 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
         ),
         decoration: InputDecoration(
           hintText: hint,
-          hintStyle: const TextStyle(
-            color: Color(0xFF94A3B8),
-            fontSize: 13.0,
-          ),
+          hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13.0),
           suffixIcon: suffixIcon,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14.0, vertical: 13.0),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14.0,
+            vertical: 13.0,
+          ),
           border: InputBorder.none,
         ),
       ),
@@ -706,10 +730,7 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12.0),
-        border: Border.all(
-          color: const Color(0xFFE8D375),
-          width: 1.1,
-        ),
+        border: Border.all(color: const Color(0xFFE8D375), width: 1.1),
       ),
       child: Row(
         children: [
@@ -793,10 +814,7 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12.0),
           color: const Color(0xFFFBFDFC),
-          border: Border.all(
-            color: const Color(0xFFE8DCBE),
-            width: 1.0,
-          ),
+          border: Border.all(color: const Color(0xFFE8DCBE), width: 1.0),
         ),
         child: Row(
           children: [
@@ -806,10 +824,7 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
               decoration: BoxDecoration(
                 color: const Color(0xFFE8F5E9),
                 borderRadius: BorderRadius.circular(8.0),
-                border: Border.all(
-                  color: const Color(0xFFA7F3D0),
-                  width: 1.0,
-                ),
+                border: Border.all(color: const Color(0xFFA7F3D0), width: 1.0),
               ),
               child: const Icon(
                 Icons.upload_file_outlined,
@@ -847,20 +862,14 @@ class _RestaurantBankingScreenState extends State<RestaurantBankingScreen> {
     );
   }
 
-  Widget _buildGuidelineBox({
-    required String prefix,
-    required String text,
-  }) {
+  Widget _buildGuidelineBox({required String prefix, required String text}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
       decoration: BoxDecoration(
         color: const Color(0xFFEBF7F0),
         borderRadius: BorderRadius.circular(10.0),
-        border: Border.all(
-          color: const Color(0xFFD1EFE0),
-          width: 1.0,
-        ),
+        border: Border.all(color: const Color(0xFFD1EFE0), width: 1.0),
       ),
       child: RichText(
         text: TextSpan(

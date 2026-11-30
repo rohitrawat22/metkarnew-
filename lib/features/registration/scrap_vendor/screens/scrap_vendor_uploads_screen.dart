@@ -1,10 +1,12 @@
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../routes/app_routes.dart';
 import '../../common/widgets/registration_header_bar.dart';
+import '../controllers/scrap_vendor_controller.dart';
 
 /// Screen for KYC & Infrastructure Uploads (Image 5).
 /// Contains realistic dummy previews so the user can test the complete flow immediately.
@@ -18,9 +20,16 @@ class ScrapVendorUploadsScreen extends StatefulWidget {
 
 class _ScrapVendorUploadsScreenState extends State<ScrapVendorUploadsScreen> {
   final ScrollController _scrollController = ScrollController();
+  late final ScrapVendorController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = ScrapVendorController.ensure();
+  }
 
   void _onProceedToPayment() {
-    Get.toNamed(AppRoutes.scrapVendorDeposit);
+    _controller.goToDeposit();
   }
 
   @override
@@ -160,10 +169,12 @@ class _ScrapVendorUploadsScreenState extends State<ScrapVendorUploadsScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
                     child: _buildDocumentTile(
                       title: 'PAN Card *',
-                      child: _buildFileUploadBox(
-                        fileName: 'PAN_CARD_VERIFIED.pdf',
-                        fileSize: '1.2 MB • Verified',
-                        isUploaded: true,
+                      child: Obx(
+                        () => _buildFileUploadBox(
+                          fileName: _controller.panCardFileName.value,
+                          fileSize: '1.2 MB • Verified',
+                          isUploaded: true,
+                        ),
                       ),
                     ),
                   ),
@@ -175,10 +186,12 @@ class _ScrapVendorUploadsScreenState extends State<ScrapVendorUploadsScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
                     child: _buildDocumentTile(
                       title: 'Municipal / Trade License',
-                      child: _buildFileUploadBox(
-                        fileName: 'Municipal_Trade_License_2024.pdf',
-                        fileSize: '840 KB • Attached',
-                        isUploaded: true,
+                      child: Obx(
+                        () => _buildFileUploadBox(
+                          fileName: _controller.tradeLicenseFileName.value,
+                          fileSize: '840 KB • Attached',
+                          isUploaded: true,
+                        ),
                       ),
                     ),
                   ),
@@ -190,10 +203,12 @@ class _ScrapVendorUploadsScreenState extends State<ScrapVendorUploadsScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
                     child: _buildDocumentTile(
                       title: 'PCB NOC / Pollution Clearance',
-                      child: _buildFileUploadBox(
-                        fileName: 'SPCB_Consent_NOC_Permit.pdf',
-                        fileSize: '2.1 MB • Attached',
-                        isUploaded: true,
+                      child: Obx(
+                        () => _buildFileUploadBox(
+                          fileName: _controller.pcbNocFileName.value,
+                          fileSize: '2.1 MB • Attached',
+                          isUploaded: true,
+                        ),
                       ),
                     ),
                   ),
@@ -249,10 +264,12 @@ class _ScrapVendorUploadsScreenState extends State<ScrapVendorUploadsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _buildFileUploadBox(
-                            fileName: 'MetKart_Partner_Undertaking.pdf',
-                            fileSize: '450 KB • Signed & Uploaded',
-                            isUploaded: true,
+                          Obx(
+                            () => _buildFileUploadBox(
+                              fileName: _controller.undertakingFileName.value,
+                              fileSize: '450 KB • Signed & Uploaded',
+                              isUploaded: true,
+                            ),
                           ),
                           AppSpacing.h6,
                           GestureDetector(
@@ -331,10 +348,7 @@ class _ScrapVendorUploadsScreenState extends State<ScrapVendorUploadsScreen> {
     );
   }
 
-  Widget _buildDocumentTile({
-    required String title,
-    required Widget child,
-  }) {
+  Widget _buildDocumentTile({required String title, required Widget child}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14.0),
@@ -411,8 +425,7 @@ class _ScrapVendorUploadsScreenState extends State<ScrapVendorUploadsScreen> {
         color: isUploaded ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(10.0),
         border: Border.all(
-          color:
-              isUploaded ? const Color(0xFF86EFAC) : const Color(0xFFCBD5E1),
+          color: isUploaded ? const Color(0xFF86EFAC) : const Color(0xFFCBD5E1),
         ),
       ),
       child: Row(
@@ -492,11 +505,7 @@ class _ScrapVendorUploadsScreenState extends State<ScrapVendorUploadsScreen> {
         children: [
           // Background graphic
           Center(
-            child: Icon(
-              imagePlaceholder,
-              size: 58,
-              color: Colors.white12,
-            ),
+            child: Icon(imagePlaceholder, size: 58, color: Colors.white12),
           ),
 
           // Live Viewfinder Overlays
@@ -504,8 +513,10 @@ class _ScrapVendorUploadsScreenState extends State<ScrapVendorUploadsScreen> {
             top: 10,
             left: 10,
             child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 8.0, vertical: 3.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8.0,
+                vertical: 3.0,
+              ),
               decoration: BoxDecoration(
                 color: Colors.black45,
                 borderRadius: BorderRadius.circular(6.0),
@@ -523,8 +534,10 @@ class _ScrapVendorUploadsScreenState extends State<ScrapVendorUploadsScreen> {
 
           // Center shutter circle
           Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14.0,
+              vertical: 6.0,
+            ),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(20.0),

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:metkart_vendor/features/api/dio.client.dart';
 import 'package:metkart_vendor/features/api/dio.errro.dart';
+import 'package:metkart_vendor/features/api/pre.service.dart';
 import 'package:metkart_vendor/features/api/toast.dart';
 import 'package:metkart_vendor/features/auth/presentation/screens/verify_otp_screen.dart';
 
@@ -25,7 +26,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
   bool _isLoading = false;
-  DioClient _dioClient = DioClient();
+  final DioClient _dioClient = DioClient();
   @override
   void dispose() {
     _emailController.dispose();
@@ -48,7 +49,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
       }
 
       _isLoading = true;
-
+      print("emaikllll fasf${email}${password}");
       final res = await _dioClient.post(
         "/api/vendor/auth/send-otp",
         data: {"email": email, "password": password},

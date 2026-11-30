@@ -1,23 +1,19 @@
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:metkart_vendor/features/registration/mechanic/screens/mecani.register.dart'
+    show MechanicRegistrationController, MechanicServiceType;
+import 'package:metkart_vendor/features/registration/mechanic/screens/mecanic.form.dart'
+    show MechStepScaffold;
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../routes/app_routes.dart';
-import '../../common/widgets/registration_header_bar.dart';
-import '../../common/widgets/registration_progress_bar.dart';
-
-enum MechanicServiceType {
-  authorizedBrandCenter,
-  multiBrandServiceHub,
-  independentWorkshop,
-}
 
 class MechanicServiceOption {
   final MechanicServiceType type;
   final String title;
   final IconData icon;
-
   const MechanicServiceOption({
     required this.type,
     required this.title,
@@ -25,25 +21,9 @@ class MechanicServiceOption {
   });
 }
 
-class MechanicRegistrationScreen extends StatefulWidget {
+/// Step 2 of 5 : Required documents + service type select
+class MechanicRegistrationScreen extends StatelessWidget {
   const MechanicRegistrationScreen({super.key});
-
-  @override
-  State<MechanicRegistrationScreen> createState() =>
-      _MechanicRegistrationScreenState();
-}
-
-class _MechanicRegistrationScreenState
-    extends State<MechanicRegistrationScreen> {
-  final ScrollController _scrollController = ScrollController();
-  MechanicServiceType _selectedServiceType =
-      MechanicServiceType.independentWorkshop;
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
 
   static const List<MechanicServiceOption> _serviceOptions = [
     MechanicServiceOption(
@@ -66,192 +46,135 @@ class _MechanicRegistrationScreenState
   static const List<String> _requiredDocuments = [
     'PAN Card*',
     'Aadhaar Card*',
+    'Workshop Front Photo*',
     'GST Number (If Applicable)',
     'Shop & Establishment License (Optional)',
-    'Service Menu & Workshop Photos',
-    'Bank Account Details',
+    'Service Menu (Optional)',
+    'Bank Account Details*',
   ];
 
   @override
   Widget build(BuildContext context) {
-    final headerHeight = RegistrationHeaderBar.getHeight(context);
+    // Flow ka controller yahin create hota hai, baaki screens find karte hain
+    final c = MechanicRegistrationController.ensure();
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
+    return MechStepScaffold(
+      title: 'Mechanic Registration',
+      step: 2,
+      background: Colors.white,
+      children: [
+        _requiredDocsCard(),
+        AppSpacing.h24,
+        const Text(
+          'SELECT THE SERVICE YOU WANT TO REGISTER FOR',
+          style: TextStyle(
+            color: Color(0xFF475569),
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.4,
+          ),
+        ),
+        AppSpacing.h12,
+        Obx(
+          () => Column(
+            children: _serviceOptions
+                .map((o) => _optionCard(c, o, c.serviceType.value == o.type))
+                .toList(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _requiredDocsCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18.0),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF7F8F9),
+        borderRadius: BorderRadius.circular(20.0),
+        border: Border.all(color: const Color(0xFFEEEEEE)),
       ),
-      child: Scaffold(
-        backgroundColor: Colors.white,
-        body: Stack(
-          children: [
-            // 1. SCROLLABLE CONTENT (Layer 1: Scrolls under the green header)
-            SingleChildScrollView(
-              controller: _scrollController,
-              physics: const ClampingScrollPhysics(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(height: headerHeight + 14.0),
-
-                  // Step Progress Line on the screen (Step 2 of 5)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20.0),
-                    child: RegistrationProgressBar(
-                      currentStep: 2,
-                      totalSteps: 5,
-                      height: 4.5,
-                    ),
-                  ),
-
-                  AppSpacing.h16,
-
-                  // Required Documents Card
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(18.0),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF7F8F9),
-                        borderRadius: BorderRadius.circular(20.0),
-                        border: Border.all(
-                          color: const Color(0xFFEEEEEE),
-                          width: 1.0,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Grey handle pill at top center
-                          Center(
-                            child: Container(
-                              width: 36,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFCBD5E1),
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                          ),
-                          AppSpacing.h12,
-
-                          const Text(
-                            'Required Documents for\nMechanic',
-                            style: TextStyle(
-                              color: AppColors.authTitleGold,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              height: 1.25,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-
-                          AppSpacing.h14,
-
-                          // Document items list with circular checkmarks
-                          ..._requiredDocuments.map((doc) => Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 5.0),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 20,
-                                      height: 20,
-                                      decoration: const BoxDecoration(
-                                        color: Color(0xFFE8F5E9),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Center(
-                                        child: Icon(
-                                          Icons.check,
-                                          size: 13,
-                                          color: AppColors.brandGreenDark,
-                                        ),
-                                      ),
-                                    ),
-                                    AppSpacing.w10,
-                                    Expanded(
-                                      child: Text(
-                                        doc,
-                                        style: TextStyle(
-                                          color: doc.contains('*')
-                                              ? const Color(0xFF334155)
-                                              : const Color(0xFF64748B),
-                                          fontSize: 13,
-                                          fontWeight: doc.contains('*')
-                                              ? FontWeight.w600
-                                              : FontWeight.w400,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  AppSpacing.h24,
-
-                  // Section Title
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20.0),
-                    child: Text(
-                      'SELECT THE SERVICE YOU WANT TO REGISTER FOR',
-                      style: TextStyle(
-                        color: Color(0xFF475569),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                  ),
-
-                  AppSpacing.h12,
-
-                  // Service Type Options List
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: Column(
-                      children: _serviceOptions.map((option) {
-                        final isSelected =
-                            _selectedServiceType == option.type;
-                        return _buildServiceOptionCard(option, isSelected);
-                      }).toList(),
-                    ),
-                  ),
-
-                  AppSpacing.h24,
-                ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: const Color(0xFFCBD5E1),
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
-
-            // 2. GREEN APP BAR (Layer 2: Positioned on top with Step 2 of 5)
-            const RegistrationHeaderBar(
-              title: 'Mechanic Registration',
-              currentStep: 2,
-              totalSteps: 5,
+          ),
+          AppSpacing.h12,
+          const Text(
+            'Required Documents for\nMechanic',
+            style: TextStyle(
+              color: AppColors.authTitleGold,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              height: 1.25,
+              letterSpacing: 0.2,
             ),
-          ],
-        ),
+          ),
+          AppSpacing.h14,
+          ..._requiredDocuments.map((doc) {
+            final mandatory = doc.contains('*');
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5.0),
+              child: Row(
+                children: [
+                  Container(
+                    width: 20,
+                    height: 20,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFE8F5E9),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Center(
+                      child: Icon(
+                        Icons.check,
+                        size: 13,
+                        color: AppColors.brandGreenDark,
+                      ),
+                    ),
+                  ),
+                  AppSpacing.w10,
+                  Expanded(
+                    child: Text(
+                      doc,
+                      style: TextStyle(
+                        color: mandatory
+                            ? const Color(0xFF334155)
+                            : const Color(0xFF64748B),
+                        fontSize: 13,
+                        fontWeight: mandatory
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
       ),
     );
   }
 
-  Widget _buildServiceOptionCard(
-      MechanicServiceOption option, bool isSelected) {
+  Widget _optionCard(
+    MechanicRegistrationController c,
+    MechanicServiceOption option,
+    bool isSelected,
+  ) {
     return GestureDetector(
-      onTap: () {
-        setState(() {
-          _selectedServiceType = option.type;
-        });
-      },
+      onTap: () => c.serviceType.value = option.type,
       child: Container(
         margin: const EdgeInsets.only(bottom: 14.0),
-        padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 14.0),
+        padding: const EdgeInsets.all(14.0),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16.0),
@@ -273,7 +196,6 @@ class _MechanicRegistrationScreenState
         ),
         child: Row(
           children: [
-            // Icon in circular light mint-green background
             Container(
               width: 46,
               height: 46,
@@ -281,18 +203,13 @@ class _MechanicRegistrationScreenState
                 color: Color(0xFFE8F5E9),
                 shape: BoxShape.circle,
               ),
-              child: Center(
-                child: Icon(
-                  option.icon,
-                  color: AppColors.brandGreenDark,
-                  size: 22,
-                ),
+              child: Icon(
+                option.icon,
+                color: AppColors.brandGreenDark,
+                size: 22,
               ),
             ),
-
             AppSpacing.w12,
-
-            // Title
             Expanded(
               child: Text(
                 option.title,
@@ -305,20 +222,17 @@ class _MechanicRegistrationScreenState
                 ),
               ),
             ),
-
             AppSpacing.w8,
-
-            // "Register Now" Button (Solid if selected, outlined if unselected)
             GestureDetector(
               onTap: () {
-                setState(() {
-                  _selectedServiceType = option.type;
-                });
+                c.serviceType.value = option.type;
                 Get.toNamed(AppRoutes.mechanicInformation);
               },
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14.0,
+                  vertical: 8.0,
+                ),
                 decoration: BoxDecoration(
                   color: isSelected
                       ? AppColors.brandGreenDark
@@ -332,9 +246,7 @@ class _MechanicRegistrationScreenState
                 child: Text(
                   'REGISTER NOW',
                   style: TextStyle(
-                    color: isSelected
-                        ? Colors.white
-                        : AppColors.brandGreenDark,
+                    color: isSelected ? Colors.white : AppColors.brandGreenDark,
                     fontSize: 12.0,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.4,

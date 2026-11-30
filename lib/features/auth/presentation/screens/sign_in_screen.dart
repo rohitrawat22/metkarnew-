@@ -1,6 +1,12 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:metkart_vendor/features/api/dio.client.dart';
+import 'package:metkart_vendor/features/api/dio.errro.dart'
+    show AppDioErrorHandler;
+import 'package:metkart_vendor/features/api/pre.service.dart';
+import 'package:metkart_vendor/features/api/toast.dart';
 
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -28,50 +34,48 @@ class _SignInScreenState extends State<SignInScreen> {
     super.dispose();
   }
 
-  void _onLogin() async {
-    final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
+  DioClient _dioClient = DioClient();
+  Future<void> login() async {
+    try {
+      final email = _emailController.text.trim();
+      final password = _passwordController.text.trim();
+      print("emaikllll fasf${email}${password}");
+      if (email.isEmpty || password.isEmpty) {
+        AppToast.failed(
+          email.isEmpty
+              ? "Please enter your email address."
+              : "Please enter your password.",
+        );
+        return;
+      }
 
-    if (email.isEmpty) {
-      Get.snackbar(
-        'Email Required',
-        'Please enter your email address.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.white,
-        colorText: Colors.black,
-        margin: const EdgeInsets.all(16),
+      _isLoading = true;
+
+      final res = await _dioClient.post(
+        "/api/vendor/auth/login",
+        data: {"email": email, "password": password},
       );
-      return;
+
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        final token = res.data['token'];
+
+        if (token != null && token.toString().isNotEmpty) {
+          await PrefService.setString(PrefService.token, token.toString());
+        }
+
+        AppToast.success(res.data['message'] ?? "Login successful.");
+
+        Get.offAllNamed(AppRoutes.dashboard);
+      } else {
+        throw Exception(res.data['message'] ?? "Login failed.");
+      }
+    } on DioException catch (e) {
+      AppToast.failed(AppDioErrorHandler.getErrorMessage(e));
+    } catch (e) {
+      AppToast.failed(e.toString());
+    } finally {
+      _isLoading = false;
     }
-
-    if (password.isEmpty) {
-      Get.snackbar(
-        'Password Required',
-        'Please enter your password.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.white,
-        colorText: Colors.black,
-        margin: const EdgeInsets.all(16),
-      );
-      return;
-    }
-
-    setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 700));
-    if (!mounted) return;
-    setState(() => _isLoading = false);
-
-    Get.snackbar(
-      'Login Successful',
-      'Welcome back to MetKart Vendor!',
-      snackPosition: SnackPosition.BOTTOM,
-      backgroundColor: Colors.white,
-      colorText: AppColors.authButtonGreen,
-      margin: const EdgeInsets.all(16),
-    );
-
-    // Redirect to home dashboard
-    Get.offAllNamed(AppRoutes.dashboard);
   }
 
   @override
@@ -228,7 +232,9 @@ class _SignInScreenState extends State<SignInScreen> {
                                   controller: _passwordController,
                                   obscureText: _obscurePassword,
                                   textInputAction: TextInputAction.done,
-                                  onFieldSubmitted: (_) => _onLogin(),
+                                  onFieldSubmitted: (value) {
+                                    login();
+                                  },
                                   style: const TextStyle(
                                     color: AppColors.textPrimary,
                                     fontSize: 15,
@@ -314,7 +320,9 @@ class _SignInScreenState extends State<SignInScreen> {
                                   width: double.infinity,
                                   height: 50,
                                   child: ElevatedButton(
-                                    onPressed: _isLoading ? null : _onLogin,
+                                    onPressed: () {
+                                      login();
+                                    },
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor:
                                           AppColors.authButtonGreen,
